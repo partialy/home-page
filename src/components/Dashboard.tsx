@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Search as SearchIcon, PlusCircle, RefreshCw, Settings as SettingsIcon } from 'lucide-react';
+import { AlertTriangle, PlusCircle, RefreshCw, Settings as SettingsIcon, Zap } from 'lucide-react';
 import { AppCard } from './AppCard';
 import { Clock } from './Clock';
 import { SettingsModal } from './SettingsModal';
@@ -10,6 +10,94 @@ import { Sidebar } from './Sidebar';
 import { useSettings } from '../context/SettingsContext';
 import { translations } from '../lib/translations';
 import { AppFormDialog } from './AppFormDialog';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { openUrlInWindow } from '../lib/win';
+
+function DownloadAcceleratorButton() {
+  const [isOpen, setIsOpen] = useState(false);
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+
+  const handleConfirm = () => {
+    const trimmedUrl = url.trim();
+    if (!trimmedUrl.toLowerCase().startsWith('http')) {
+      setError('地址必须以 http 或 https 开头');
+      return;
+    }
+
+    setError('');
+    setIsOpen(false);
+    openUrlInWindow(`https://proxy-d.partialy.cn?url=${encodeURIComponent(trimmedUrl)}`, '加速下载');
+  };
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        onClick={() => setIsOpen(true)}
+        className="h-12 w-12 rounded-full glass glass-hover cursor-pointer"
+        title="加速下载"
+      >
+        <Zap className="h-5 w-5 text-foreground/80" />
+      </Button>
+
+      <Dialog open={isOpen} onOpenChange={setIsOpen}>
+        <DialogContent className="max-w-md w-full glass-panel border border-foreground/10 bg-background/95 text-foreground p-5">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold flex items-center gap-2">
+              <Zap className="h-4 w-4 text-primary" />
+              <span>加速下载</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-foreground/55">
+              输入需要加速下载的文件地址。
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-3 pt-2">
+            <Input
+              value={url}
+              onChange={(e) => {
+                setUrl(e.target.value);
+                setError('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleConfirm();
+              }}
+              placeholder="用于加速下载来自如Github等地址的文件"
+              className="bg-foreground/5 border-foreground/10 text-xs"
+              autoFocus
+            />
+
+            {error && (
+              <div className="flex items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <div className="flex gap-2 justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsOpen(false)}
+                className="cursor-pointer"
+              >
+                取消
+              </Button>
+              <Button type="button" onClick={handleConfirm} className="cursor-pointer">
+                确定
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
 
 export function Dashboard() {
   const { 
@@ -110,6 +198,7 @@ export function Dashboard() {
       {/* Top Right Controls */}
       <div className="fixed top-6 right-6 flex items-center gap-3 z-50">
         <AuthButton />
+        <DownloadAcceleratorButton />
         <ThemeDropdown />
         <SettingsModal />
       </div>
@@ -155,7 +244,7 @@ export function Dashboard() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && searchQuery) {
-                    window.open(`https://google.com/search?q=${encodeURIComponent(searchQuery)}`, '_blank');
+                    openUrlInWindow(`https://google.com/search?q=${encodeURIComponent(searchQuery)}`, 'Google Search');
                   }
                 }}
               />

@@ -5,6 +5,7 @@ import { AppItem } from '../types';
 import { useSettings } from '../context/SettingsContext';
 import { translations } from '../lib/translations';
 import { AppFormDialog } from './AppFormDialog';
+import { openUrlInWindow } from '../lib/win';
 
 interface AppCardProps {
   app: AppItem;
@@ -116,13 +117,17 @@ export function AppCard({ app, index }: AppCardProps) {
       <motion.a
         id={`app-card-${app.id}`}
         href={app.url}
-        target="_blank"
+        target="_self"
         rel="noopener noreferrer"
         variants={variants}
         initial="initial"
         animate="animate"
         whileHover="hover"
         whileTap="tap"
+        onClick={(e) => {
+          e.preventDefault();
+          openUrlInWindow(app.url, app.title);
+        }}
         onContextMenu={handleContextMenu}
         className={`flex flex-col items-center justify-center gap-3 glass glass-hover rounded-3xl cursor-pointer group ${sizeClasses[settings.gridSize]}`}
       >
@@ -169,7 +174,7 @@ export function AppCard({ app, index }: AppCardProps) {
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  window.open(app.url, '_self');
+                  openUrlInWindow(app.url, app.title);
                   setShowMenu(false);
                 }}
                 className="flex items-center gap-2.5 px-3 py-2 text-foreground/80 hover:text-foreground hover:bg-foreground/10 rounded-xl text-left font-medium transition-colors cursor-pointer"
@@ -181,7 +186,7 @@ export function AppCard({ app, index }: AppCardProps) {
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  window.open(app.url, '_blank');
+                  openUrlInWindow(app.url, app.title);
                   setShowMenu(false);
                 }}
                 className="flex items-center gap-2.5 px-3 py-2 text-foreground/80 hover:text-foreground hover:bg-foreground/10 rounded-xl text-left font-medium transition-colors cursor-pointer"
