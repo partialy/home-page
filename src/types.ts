@@ -1,0 +1,58 @@
+export type Theme = 'light' | 'dark' | 'system';
+
+export type BackgroundStyle = 'gradient-1' | 'gradient-2' | 'gradient-3' | 'mesh' | 'solid';
+
+export interface AppItem {
+  id: string;
+  title: string;
+  url: string;
+  iconType: 'built-in' | 'url' | 'upload';
+  iconValue: string;
+  categoryId: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+}
+
+export type DashboardSettings = {
+  theme: Theme;
+  background: BackgroundStyle;
+  gridSize: 'small' | 'medium' | 'large';
+  showClock: boolean;
+  showSearch: boolean;
+  language: 'en' | 'zh';
+  showLunar: boolean;
+  showSeconds: boolean;
+  fontFamily: 'sans' | 'serif' | 'mono' | 'rounded';
+  showWeather: boolean;
+  primaryColor: string;
+  city: string;
+  categories: Category[];
+  apps: AppItem[];
+  // Sync additions
+  syncApiUrl: string;
+  syncApiKey: string;
+  syncEnabled: boolean;
+  syncUserUuid: string | null;
+  syncUserEmail: string | null;
+  syncUserNickname: string | null;
+  syncUserAvatar: string | null;
+  defaultCategoryId: string | null;
+};
+
+export type SettingsContextType = {
+  settings: DashboardSettings;
+  updateSettings: (newSettings: Partial<DashboardSettings>) => void;
+  isDarkMode: boolean;
+  pushToCloud: (customSettings?: DashboardSettings) => Promise<boolean>;
+  pullFromCloud: (customSettings?: DashboardSettings) => Promise<DashboardSettings | null>;
+  isSettingsOpen: boolean;
+  setIsSettingsOpen: (open: boolean) => void;
+  settingsTab: 'general' | 'appearance' | 'widgets' | 'apps' | 'backup';
+  setSettingsTab: (tab: 'general' | 'appearance' | 'widgets' | 'apps' | 'backup') => void;
+  pendingAddAppCategory: string | null;
+  setPendingAddAppCategory: (categoryId: string | null) => void;
+  reloadSettings: () => Promise<void>;
+};
