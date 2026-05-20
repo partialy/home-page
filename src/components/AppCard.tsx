@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, type Variants } from 'motion/react';
 import * as Icons from 'lucide-react';
 import { AppItem } from '../types';
 import { useSettings } from '../context/SettingsContext';
@@ -85,7 +85,7 @@ export function AppCard({ app, index }: AppCardProps) {
     large: 'text-base sm:text-lg',
   };
 
-  const variants = {
+  const variants: Variants = {
     initial: { opacity: 0, scale: 0.8, y: 20 },
     animate: { 
       opacity: 1, 

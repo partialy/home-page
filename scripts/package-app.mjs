@@ -22,6 +22,8 @@ fs.rmSync(outDir, { recursive: true, force: true });
 ensureDir(outDir);
 
 copyIfExists(path.join(rootDir, "dist"), path.join(outDir, "dist"));
+copyIfExists(path.join(rootDir, "server.cjs"), path.join(outDir, "server.cjs"));
+copyIfExists(path.join(rootDir, "server.cjs.map"), path.join(outDir, "server.cjs.map"));
 copyIfExists(path.join(rootDir, "package.json"), path.join(outDir, "package.json"));
 copyIfExists(path.join(rootDir, "package-lock.json"), path.join(outDir, "package-lock.json"));
 copyIfExists(path.join(rootDir, ".env.example"), path.join(outDir, ".env.example"));

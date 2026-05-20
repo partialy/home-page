@@ -1,13 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { DashboardSettings, Theme } from '../types';
-
-interface SettingsContextType {
-  settings: DashboardSettings;
-  updateSettings: (newSettings: Partial<DashboardSettings>) => void;
-  isDarkMode: boolean;
-  pushToCloud: (customSettings?: DashboardSettings) => Promise<boolean>;
-  pullFromCloud: (customSettings?: DashboardSettings) => Promise<DashboardSettings | null>;
-}
+import { DashboardSettings, SettingsContextType } from '../types';
 
 const defaultSettings: DashboardSettings = {
   theme: 'system',

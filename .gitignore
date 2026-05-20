@@ -1,6 +1,8 @@
 node_modules/
 build/
 dist/
+server.cjs
+server.cjs.map
 app-out/
 data/
 uploads/
