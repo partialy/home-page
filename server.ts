@@ -1,22 +1,36 @@
+import "dotenv/config";
 import express from "express";
 import path from "path";
 import fs from "fs";
 import bcrypt from "bcryptjs";
+import cors from "cors";
+import multer from "multer";
+import sqlite3 from "sqlite3";
 import { createServer as createViteServer } from "vite";
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
 
-app.use(express.json({ limit: "15mb" }));
+const dataDir = path.join(process.cwd(), "data");
+const uploadsDir = path.join(process.cwd(), "uploads");
+const avatarsDir = path.join(uploadsDir, "avatars");
+const dbPath = path.join(dataDir, "database.sqlite");
 
-// Post-modern Lightweight Pure-JS JSON Data Storage Engine
+fs.mkdirSync(dataDir, { recursive: true });
+fs.mkdirSync(avatarsDir, { recursive: true });
+
+app.set("trust proxy", true);
+app.use(cors());
+app.use(express.json({ limit: "2mb" }));
+app.use("/uploads", express.static(uploadsDir));
+
 interface UserRow {
   uuid: string;
   email: string;
-  password?: string;
+  password: string;
   nickname: string;
   avatar: string | null;
-  created_at?: string;
+  created_at: string;
 }
 
 interface SyncRow {
@@ -25,131 +39,48 @@ interface SyncRow {
   updated_at: string;
 }
 
-interface DBStructure {
-  users: UserRow[];
-  sync_data: SyncRow[];
+const db = new sqlite3.Database(dbPath);
+
+function dbRun(sql: string, params: unknown[] = []) {
+  return new Promise<void>((resolve, reject) => {
+    db.run(sql, params, (err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
 }
 
-const dbJsonPath = path.join(process.cwd(), "database.json");
-
-function readDB(): DBStructure {
-  try {
-    if (!fs.existsSync(dbJsonPath)) {
-      const initData: DBStructure = { users: [], sync_data: [] };
-      fs.writeFileSync(dbJsonPath, JSON.stringify(initData, null, 2), "utf8");
-      return initData;
-    }
-    const content = fs.readFileSync(dbJsonPath, "utf8");
-    if (!content.trim()) {
-      const initData: DBStructure = { users: [], sync_data: [] };
-      fs.writeFileSync(dbJsonPath, JSON.stringify(initData, null, 2), "utf8");
-      return initData;
-    }
-    return JSON.parse(content);
-  } catch (err) {
-    console.error("Failed to read JSON database, reverting to safe baseline:", err);
-    return { users: [], sync_data: [] };
-  }
+function dbGet<T>(sql: string, params: unknown[] = []) {
+  return new Promise<T | undefined>((resolve, reject) => {
+    db.get(sql, params, (err, row) => {
+      if (err) reject(err);
+      else resolve(row as T | undefined);
+    });
+  });
 }
 
-function writeDB(data: DBStructure) {
-  try {
-    fs.writeFileSync(dbJsonPath, JSON.stringify(data, null, 2), "utf8");
-  } catch (err) {
-    console.error("Failed to persist JSON database to disk:", err);
-  }
+async function initDB() {
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS users (
+      uuid TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      password TEXT NOT NULL,
+      nickname TEXT NOT NULL,
+      avatar TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS sync_data (
+      uuid TEXT PRIMARY KEY,
+      payload TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  console.log(`SQLite database ready at ${dbPath}`);
 }
-
-// Emulated Database Adapter to preserve all core server route bindings
-const db = {
-  serialize(callback: () => void) {
-    callback();
-  },
-  get(query: string, params: any[], callback: (err: any, row: any) => void) {
-    try {
-      const data = readDB();
-      // SELECT uuid FROM users WHERE email = ?
-      // SELECT * FROM users WHERE email = ?
-      if (query.includes("FROM users WHERE email =")) {
-        const email = params[0];
-        const user = data.users.find(u => u.email.toLowerCase() === email.toLowerCase());
-        return callback(null, user || null);
-      }
-      // SELECT payload FROM sync_data WHERE uuid = ?
-      if (query.includes("FROM sync_data WHERE uuid =")) {
-        const uuid = params[0];
-        const sync = data.sync_data.find(s => s.uuid === uuid);
-        return callback(null, sync || null);
-      }
-      callback(new Error(`SQL query not modeled in JSON simulator: ${query}`), null);
-    } catch (e) {
-      callback(e, null);
-    }
-  },
-  run(query: string, params?: any[] | (() => void), callback?: (err: any) => void) {
-    let actualParams: any[] = [];
-    let actualCallback: ((err: any) => void) | undefined = undefined;
-
-    if (typeof params === "function") {
-      actualCallback = params as (err: any) => void;
-    } else if (Array.isArray(params)) {
-      actualParams = params;
-      actualCallback = callback;
-    }
-
-    try {
-      const data = readDB();
-      if (query.toUpperCase().includes("CREATE TABLE") || query.toUpperCase().includes("ALTER TABLE")) {
-        if (actualCallback) actualCallback(null);
-        return;
-      }
-      
-      // INSERT INTO users (uuid, email, password, nickname, avatar) VALUES (?, ?, ?, ?, ?)
-      if (query.includes("INSERT INTO users")) {
-        const [uuid, email, password, nickname, avatar] = actualParams;
-        const newUser: UserRow = {
-          uuid,
-          email,
-          password,
-          nickname,
-          avatar: avatar || null,
-          created_at: new Date().toISOString()
-        };
-        data.users.push(newUser);
-        writeDB(data);
-        if (actualCallback) actualCallback(null);
-        return;
-      }
-
-      // REPLACE INTO sync_data (uuid, payload, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-      if (query.includes("REPLACE INTO sync_data")) {
-        const [uuid, payload] = actualParams;
-        const index = data.sync_data.findIndex(s => s.uuid === uuid);
-        const syncRow: SyncRow = {
-          uuid,
-          payload,
-          updated_at: new Date().toISOString()
-        };
-        if (index > -1) {
-          data.sync_data[index] = syncRow;
-        } else {
-          data.sync_data.push(syncRow);
-        }
-        writeDB(data);
-        if (actualCallback) actualCallback(null);
-        return;
-      }
-
-      if (actualCallback) actualCallback(null);
-    } catch (e) {
-      if (actualCallback) actualCallback(e);
-    }
-  }
-};
-
-// Auto-initialize base JSON structures
-readDB();
-console.log(`Connected to stable, compiler-independent JSON core at ${dbJsonPath}`);
 
 function generateUUID() {
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
@@ -159,7 +90,60 @@ function generateUUID() {
   });
 }
 
-// Secret key middleware
+function normalizeBaseUrl(req: express.Request) {
+  const publicBaseUrl = process.env.PUBLIC_BASE_URL?.trim();
+  if (publicBaseUrl) {
+    return publicBaseUrl.replace(/\/+$/, "");
+  }
+  return `${req.protocol}://${req.get("host")}`;
+}
+
+function buildAvatarLink(req: express.Request, file: Express.Multer.File) {
+  return `${normalizeBaseUrl(req)}/uploads/avatars/${file.filename}`;
+}
+
+function cleanupUploadedFile(file?: Express.Multer.File) {
+  if (!file) return;
+  fs.unlink(file.path, (err) => {
+    if (err) console.error("Failed to remove unused uploaded avatar:", err);
+  });
+}
+
+const avatarStorage = multer.diskStorage({
+  destination: (_req, _file, callback) => {
+    callback(null, avatarsDir);
+  },
+  filename: (_req, file, callback) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    callback(null, `${generateUUID()}${ext || ".png"}`);
+  },
+});
+
+const avatarUpload = multer({
+  storage: avatarStorage,
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: (_req, file, callback) => {
+    if (file.mimetype.startsWith("image/")) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error("Only image uploads are allowed"));
+  },
+}).single("avatar");
+
+function uploadAvatarMiddleware(req: express.Request, res: express.Response, next: express.NextFunction) {
+  avatarUpload(req, res, (err) => {
+    if (!err) {
+      next();
+      return;
+    }
+    const message = err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE"
+      ? "Avatar image must be less than 2MB"
+      : err.message || "Avatar upload failed";
+    res.status(400).json({ error: message });
+  });
+}
+
 function authKeyMiddleware(req: express.Request, res: express.Response, next: express.NextFunction) {
   const secretKey = process.env.API_SECRET_KEY;
   if (!secretKey) {
@@ -174,130 +158,124 @@ function authKeyMiddleware(req: express.Request, res: express.Response, next: ex
   return res.status(401).json({ error: "Unauthorized: Invalid or missing API Key (X-API-Key)" });
 }
 
-// API Routes
-app.get("/api/health", (req, res) => {
+app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
-// App registration
-app.post("/api/auth/register", authKeyMiddleware, (req, res) => {
-  const { email, password, nickname, avatar } = req.body;
+app.post("/api/auth/register", authKeyMiddleware, uploadAvatarMiddleware, async (req, res) => {
+  const { email, password, nickname } = req.body;
+  const avatar = req.file ? buildAvatarLink(req, req.file) : req.body.avatar || null;
+
   if (!email || !password || !nickname) {
+    cleanupUploadedFile(req.file);
     return res.status(400).json({ error: "Email, password, and nickname are required" });
   }
 
-  db.get("SELECT uuid FROM users WHERE email = ?", [email], (err, row) => {
-    if (err) {
-      return res.status(500).json({ error: "Database error" });
-    }
-    if (row) {
+  try {
+    const existingUser = await dbGet<Pick<UserRow, "uuid">>(
+      "SELECT uuid FROM users WHERE email = ?",
+      [email]
+    );
+    if (existingUser) {
+      cleanupUploadedFile(req.file);
       return res.status(400).json({ error: "Email already registered" });
     }
 
-    bcrypt.hash(password, 10, (hashErr, hashedPassword) => {
-      if (hashErr) {
-        return res.status(500).json({ error: "Password hashing failed" });
-      }
+    const uuid = generateUUID();
+    const hashedPassword = await bcrypt.hash(password, 10);
+    await dbRun(
+      "INSERT INTO users (uuid, email, password, nickname, avatar) VALUES (?, ?, ?, ?, ?)",
+      [uuid, email, hashedPassword, nickname, avatar]
+    );
 
-      const uuid = generateUUID();
-      db.run(
-        "INSERT INTO users (uuid, email, password, nickname, avatar) VALUES (?, ?, ?, ?, ?)",
-        [uuid, email, hashedPassword, nickname, avatar || null],
-        (insertErr) => {
-          if (insertErr) {
-            return res.status(500).json({ error: "Failed to create user record" });
-          }
-          res.json({
-            success: true,
-            user: { uuid, email, nickname, avatar: avatar || null }
-          });
-        }
-      );
+    return res.json({
+      success: true,
+      user: { uuid, email, nickname, avatar },
     });
-  });
+  } catch (err) {
+    cleanupUploadedFile(req.file);
+    console.error("Failed to register user:", err);
+    return res.status(500).json({ error: "Failed to create user record" });
+  }
 });
 
-// App login
-app.post("/api/auth/login", authKeyMiddleware, (req, res) => {
+app.post("/api/auth/login", authKeyMiddleware, async (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) {
     return res.status(400).json({ error: "Email and password are required" });
   }
 
-  db.get("SELECT * FROM users WHERE email = ?", [email], (err, row: any) => {
-    if (err) {
-      return res.status(500).json({ error: "Database error" });
-    }
-    if (!row) {
+  try {
+    const user = await dbGet<UserRow>("SELECT * FROM users WHERE email = ?", [email]);
+    if (!user) {
       return res.status(401).json({ error: "Invalid email or password" });
     }
 
-    bcrypt.compare(password, row.password, (cmpErr, isMatch) => {
-      if (cmpErr) {
-        return res.status(500).json({ error: "Comparison error" });
-      }
-      if (!isMatch) {
-        return res.status(401).json({ error: "Invalid email or password" });
-      }
-      res.json({
-        success: true,
-        user: {
-          uuid: row.uuid,
-          email: row.email,
-          nickname: row.nickname,
-          avatar: row.avatar || null
-        }
-      });
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      return res.status(401).json({ error: "Invalid email or password" });
+    }
+
+    return res.json({
+      success: true,
+      user: {
+        uuid: user.uuid,
+        email: user.email,
+        nickname: user.nickname,
+        avatar: user.avatar || null,
+      },
     });
-  });
+  } catch (err) {
+    console.error("Failed to login user:", err);
+    return res.status(500).json({ error: "Database error" });
+  }
 });
 
-// App sync push
-app.post("/api/sync/push", authKeyMiddleware, (req, res) => {
+app.post("/api/sync/push", authKeyMiddleware, async (req, res) => {
   const { uuid, payload } = req.body;
   if (!uuid || !payload) {
     return res.status(400).json({ error: "UUID and payload are required" });
   }
 
   const payloadStr = typeof payload === "string" ? payload : JSON.stringify(payload);
-  db.run(
-    "REPLACE INTO sync_data (uuid, payload, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
-    [uuid, payloadStr],
-    (syncErr) => {
-      if (syncErr) {
-        console.error("Sync error:", syncErr);
-        return res.status(500).json({ error: "Failed to save sync payload" });
-      }
-      res.json({ success: true, message: "Sync successful" });
-    }
-  );
+  try {
+    await dbRun(
+      "REPLACE INTO sync_data (uuid, payload, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
+      [uuid, payloadStr]
+    );
+    return res.json({ success: true, message: "Sync successful" });
+  } catch (err) {
+    console.error("Sync error:", err);
+    return res.status(500).json({ error: "Failed to save sync payload" });
+  }
 });
 
-// App sync pull
-app.get("/api/sync/pull", authKeyMiddleware, (req, res) => {
+app.get("/api/sync/pull", authKeyMiddleware, async (req, res) => {
   const uuid = req.headers["x-user-uuid"] || req.query.uuid;
   if (!uuid) {
     return res.status(400).json({ error: "User UUID is required" });
   }
 
-  db.get("SELECT payload FROM sync_data WHERE uuid = ?", [uuid], (err, row: any) => {
-    if (err) {
-      return res.status(500).json({ error: "Database error" });
-    }
+  try {
+    const row = await dbGet<SyncRow>("SELECT payload FROM sync_data WHERE uuid = ?", [uuid]);
     if (!row) {
       return res.json({ success: true, payload: null });
     }
+
     try {
-      const parsed = JSON.parse(row.payload);
-      res.json({ success: true, payload: parsed });
+      return res.json({ success: true, payload: JSON.parse(row.payload) });
     } catch {
-      res.json({ success: true, payload: row.payload });
+      return res.json({ success: true, payload: row.payload });
     }
-  });
+  } catch (err) {
+    console.error("Failed to pull sync payload:", err);
+    return res.status(500).json({ error: "Database error" });
+  }
 });
 
-// Vite Development integration & fallback
 async function start() {
+  await initDB();
+
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -307,7 +285,7 @@ async function start() {
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
-    app.get("*", (req, res) => {
+    app.get("*", (_req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
@@ -317,4 +295,7 @@ async function start() {
   });
 }
 
-start();
+start().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
+});

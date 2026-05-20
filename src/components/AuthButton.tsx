@@ -32,6 +32,7 @@ export function AuthButton() {
   const [avatarInputType, setAvatarInputType] = useState<'none' | 'upload' | 'link'>('none');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [uploadedAvatar, setUploadedAvatar] = useState<string | null>(null);
+  const [uploadedAvatarFile, setUploadedAvatarFile] = useState<File | null>(null);
 
   // Status indicators
   const [authStatus, setAuthStatus] = useState<'idle' | 'success' | 'error' | 'loading'>('idle');
@@ -53,6 +54,7 @@ export function AuthButton() {
       const reader = new FileReader();
       reader.onloadend = () => {
         setUploadedAvatar(reader.result as string);
+        setUploadedAvatarFile(file);
         setAuthStatus('idle');
         setAuthMessage('');
       };
@@ -81,8 +83,6 @@ export function AuthButton() {
           return;
         }
         finalAvatar = avatarUrl;
-      } else if (avatarInputType === 'upload' && uploadedAvatar) {
-        finalAvatar = uploadedAvatar;
       }
     }
 
@@ -94,24 +94,33 @@ export function AuthButton() {
       const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
       const url = `${apiBase.replace(/\/+$/, "")}${endpoint}`;
 
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
+      const headers: Record<string, string> = {};
       if (settings.syncApiKey) {
         headers['X-API-Key'] = settings.syncApiKey;
       }
 
-      const body = {
-        email,
-        password,
-        nickname: authMode === 'register' ? nickname : undefined,
-        avatar: authMode === 'register' ? finalAvatar : undefined,
-      };
+      let requestBody: BodyInit;
+      if (authMode === 'register' && avatarInputType === 'upload' && uploadedAvatarFile) {
+        const formData = new FormData();
+        formData.append('email', email);
+        formData.append('password', password);
+        formData.append('nickname', nickname);
+        formData.append('avatar', uploadedAvatarFile);
+        requestBody = formData;
+      } else {
+        headers['Content-Type'] = 'application/json';
+        requestBody = JSON.stringify({
+          email,
+          password,
+          nickname: authMode === 'register' ? nickname : undefined,
+          avatar: authMode === 'register' ? finalAvatar : undefined,
+        });
+      }
 
       const res = await fetch(url, {
         method: 'POST',
         headers,
-        body: JSON.stringify(body),
+        body: requestBody,
       });
 
       const data = await res.json();
@@ -133,6 +142,7 @@ export function AuthButton() {
         setNickname('');
         setAvatarUrl('');
         setUploadedAvatar(null);
+        setUploadedAvatarFile(null);
         setAvatarInputType('none');
 
         setTimeout(() => {
