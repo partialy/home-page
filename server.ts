@@ -5,7 +5,7 @@ import fs from "fs";
 import bcrypt from "bcryptjs";
 import cors from "cors";
 import multer from "multer";
-import sqlite3 from "sqlite3";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { createServer as createViteServer } from "vite";
 
 const app = express();
@@ -39,24 +39,14 @@ interface SyncRow {
   updated_at: string;
 }
 
-const db = new sqlite3.Database(dbPath);
+const db = new DatabaseSync(dbPath);
 
-function dbRun(sql: string, params: unknown[] = []) {
-  return new Promise<void>((resolve, reject) => {
-    db.run(sql, params, (err) => {
-      if (err) reject(err);
-      else resolve();
-    });
-  });
+function dbRun(sql: string, params: SQLInputValue[] = []) {
+  db.prepare(sql).run(...params);
 }
 
-function dbGet<T>(sql: string, params: unknown[] = []) {
-  return new Promise<T | undefined>((resolve, reject) => {
-    db.get(sql, params, (err, row) => {
-      if (err) reject(err);
-      else resolve(row as T | undefined);
-    });
-  });
+function dbGet<T>(sql: string, params: SQLInputValue[] = []) {
+  return db.prepare(sql).get(...params) as T | undefined;
 }
 
 async function initDB() {
@@ -251,13 +241,14 @@ app.post("/api/sync/push", authKeyMiddleware, async (req, res) => {
 });
 
 app.get("/api/sync/pull", authKeyMiddleware, async (req, res) => {
-  const uuid = req.headers["x-user-uuid"] || req.query.uuid;
+  const rawUuid = req.headers["x-user-uuid"] || req.query.uuid;
+  const uuid = Array.isArray(rawUuid) ? rawUuid[0] : rawUuid;
   if (!uuid) {
     return res.status(400).json({ error: "User UUID is required" });
   }
 
   try {
-    const row = await dbGet<SyncRow>("SELECT payload FROM sync_data WHERE uuid = ?", [uuid]);
+    const row = await dbGet<SyncRow>("SELECT payload FROM sync_data WHERE uuid = ?", [String(uuid)]);
     if (!row) {
       return res.json({ success: true, payload: null });
     }

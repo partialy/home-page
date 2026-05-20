@@ -42,6 +42,7 @@ fs.writeFileSync(
     "3. 按需复制 `.env.example` 为 `.env` 并配置 `PORT`、`API_SECRET_KEY`、`PUBLIC_BASE_URL`。",
     "4. 执行 `npm start` 启动服务。",
     "",
+    "服务器 Node.js 版本需支持内置 `node:sqlite`。",
     "SQLite 数据库会在首次启动时自动创建到 `data/database.sqlite`。",
     "用户头像上传文件会保存到 `uploads/avatars/`，数据库只保存头像访问链接。",
     "",
