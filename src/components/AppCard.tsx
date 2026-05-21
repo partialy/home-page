@@ -32,11 +32,14 @@ export function AppCard({ app, index }: AppCardProps) {
     e.stopPropagation();
 
     if (isEditing) return;
+    openMenuAt(e.clientX, e.clientY);
+  };
 
+  const openMenuAt = (clientX: number, clientY: number) => {
     const menuWidth = 170;
     const menuHeight = 190;
-    let x = e.clientX;
-    let y = e.clientY;
+    let x = clientX;
+    let y = clientY;
 
     if (x + menuWidth > window.innerWidth) {
       x = window.innerWidth - menuWidth - 8;
@@ -69,21 +72,21 @@ export function AppCard({ app, index }: AppCardProps) {
   };
 
   const sizeClasses = {
-    small: 'w-20 h-20 sm:w-24 sm:h-24',
-    medium: 'w-24 h-24 sm:w-32 sm:h-32',
-    large: 'w-32 h-32 sm:w-40 sm:h-40',
+    small: 'w-[4.5rem] h-[4.5rem] sm:w-20 sm:h-20 lg:w-24 lg:h-24',
+    medium: 'w-20 h-20 sm:w-24 sm:h-24 lg:w-32 lg:h-32',
+    large: 'w-24 h-24 sm:w-28 sm:h-28 lg:w-40 lg:h-40',
   };
 
   const iconSizeClasses = {
-    small: 'w-8 h-8 sm:w-10 sm:h-10',
-    medium: 'w-10 h-10 sm:w-12 sm:h-12',
-    large: 'w-12 h-12 sm:w-16 sm:h-16',
+    small: 'w-7 h-7 sm:w-8 sm:h-8 lg:w-10 lg:h-10',
+    medium: 'w-8 h-8 sm:w-9 sm:h-9 lg:w-12 lg:h-12',
+    large: 'w-10 h-10 sm:w-12 sm:h-12 lg:w-16 lg:h-16',
   };
 
   const textClasses = {
-    small: 'text-xs sm:text-sm',
-    medium: 'text-sm sm:text-base',
-    large: 'text-base sm:text-lg',
+    small: 'text-[11px] sm:text-xs lg:text-sm',
+    medium: 'text-xs sm:text-sm lg:text-base',
+    large: 'text-sm sm:text-base lg:text-lg',
   };
 
   const variants: Variants = {
@@ -114,11 +117,10 @@ export function AppCard({ app, index }: AppCardProps) {
 
   return (
     <>
-      <motion.a
+      <motion.div
         id={`app-card-${app.id}`}
-        href={app.url}
-        target="_self"
-        rel="noopener noreferrer"
+        role="link"
+        tabIndex={0}
         variants={variants}
         initial="initial"
         animate="animate"
@@ -128,16 +130,35 @@ export function AppCard({ app, index }: AppCardProps) {
           e.preventDefault();
           openUrlInWindow(app.url, app.title);
         }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            openUrlInWindow(app.url, app.title);
+          }
+        }}
         onContextMenu={handleContextMenu}
-        className={`flex flex-col items-center justify-center gap-3 glass glass-hover rounded-3xl cursor-pointer group ${sizeClasses[settings.gridSize]}`}
+        className={`relative flex flex-col items-center justify-center gap-2 lg:gap-3 glass glass-hover rounded-2xl lg:rounded-3xl cursor-pointer group ${sizeClasses[settings.gridSize]}`}
       >
-        <div className="p-3 rounded-2xl transition-colors duration-300 group-hover:bg-white/20 dark:group-hover:bg-black/20 text-foreground/80">
+        <button
+          type="button"
+          aria-label={settings.language === 'zh' ? '打开应用菜单' : 'Open app menu'}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            openMenuAt(rect.right - 4, rect.bottom + 6);
+          }}
+          className="absolute right-1.5 top-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-background/60 text-foreground/70 opacity-100 backdrop-blur-md transition-colors hover:bg-foreground/10 lg:hidden"
+        >
+          <Icons.MoreHorizontal className="h-4 w-4" />
+        </button>
+        <div className="p-2 lg:p-3 rounded-2xl transition-colors duration-300 group-hover:bg-white/20 dark:group-hover:bg-black/20 text-foreground/80">
           {renderIcon()}
         </div>
         <span className={`font-medium text-foreground/80 group-hover:text-foreground transition-colors px-2 text-center truncate w-full ${textClasses[settings.gridSize]}`}>
           {app.title}
         </span>
-      </motion.a>
+      </motion.div>
 
       <AnimatePresence>
         {showMenu && (

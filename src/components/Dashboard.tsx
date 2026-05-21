@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { AlertTriangle, PlusCircle, RefreshCw, Settings as SettingsIcon, Zap } from 'lucide-react';
+import { AlertTriangle, MoreHorizontal, Plus, PlusCircle, RefreshCw, Settings as SettingsIcon, Zap } from 'lucide-react';
 import { AppCard } from './AppCard';
 import { Clock } from './Clock';
 import { SettingsModal } from './SettingsModal';
@@ -121,6 +121,47 @@ function DownloadAcceleratorButton() {
   );
 }
 
+interface AddAppTileProps {
+  index: number;
+  onClick: () => void;
+}
+
+function AddAppTile({ index, onClick }: AddAppTileProps) {
+  const { settings } = useSettings();
+
+  const sizeClasses = {
+    small: 'w-[4.5rem] h-[4.5rem] sm:w-20 sm:h-20 lg:w-24 lg:h-24',
+    medium: 'w-20 h-20 sm:w-24 sm:h-24 lg:w-32 lg:h-32',
+    large: 'w-24 h-24 sm:w-28 sm:h-28 lg:w-40 lg:h-40',
+  };
+
+  return (
+    <motion.button
+      type="button"
+      initial={{ opacity: 0, scale: 0.8, y: 20 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      whileHover={{ scale: 1.08 }}
+      whileTap={{ scale: 0.95 }}
+      transition={{
+        duration: 0.4,
+        delay: index * 0.05,
+        type: "spring",
+        stiffness: 260,
+        damping: 20
+      }}
+      onClick={onClick}
+      className={`flex flex-col items-center justify-center gap-2 lg:gap-3 glass glass-hover rounded-2xl lg:rounded-3xl cursor-pointer group border-dashed ${sizeClasses[settings.gridSize]}`}
+    >
+      <div className="p-2 lg:p-3 rounded-2xl transition-colors duration-300 group-hover:bg-white/20 dark:group-hover:bg-black/20 text-foreground/70">
+        <Plus className="w-8 h-8 sm:w-9 sm:h-9 lg:w-12 lg:h-12" strokeWidth={1.8} />
+      </div>
+      <span className="font-medium text-foreground/70 group-hover:text-foreground transition-colors px-2 text-center truncate w-full text-[11px] sm:text-xs lg:text-base">
+        {settings.language === 'zh' ? '添加' : 'Add'}
+      </span>
+    </motion.button>
+  );
+}
+
 export function Dashboard() {
   const { 
     settings, 
@@ -149,22 +190,24 @@ export function Dashboard() {
 
   useEffect(() => {
     const handleCloseMenu = () => setContextMenu(null);
-    window.addEventListener('click', handleCloseMenu);
-    window.addEventListener('keydown', (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setContextMenu(null);
-    });
+    };
+
+    window.addEventListener('click', handleCloseMenu);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('click', handleCloseMenu);
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
 
-  const handleContextMenu = (e: React.MouseEvent) => {
-    e.preventDefault();
+  const openContextMenu = (clientX: number, clientY: number) => {
     const menuWidth = 180;
     const menuHeight = 120;
     
-    let x = e.clientX;
-    let y = e.clientY;
+    let x = clientX;
+    let y = clientY;
     
     if (x + menuWidth > window.innerWidth) {
       x = window.innerWidth - menuWidth - 8;
@@ -177,6 +220,11 @@ export function Dashboard() {
     y = Math.max(8, y);
 
     setContextMenu({ x, y });
+  };
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    openContextMenu(e.clientX, e.clientY);
   };
 
   const t = translations[settings.language];
@@ -213,12 +261,25 @@ export function Dashboard() {
   };
 
   return (
-    <div className={`h-screen w-full flex flex-col items-center justify-between p-4 sm:p-8 transition-colors duration-700 overflow-hidden ${getBackgroundClass()}`}>
+    <div className={`h-screen w-full flex flex-col items-center justify-between p-3 sm:p-5 lg:p-8 transition-colors duration-700 overflow-hidden ${getBackgroundClass()}`}>
       
       <Sidebar activeCategoryId={activeCategoryId} onSelectCategory={setActiveCategoryId} />
 
       {/* Top Right Controls */}
-      <div className="fixed top-6 right-6 flex items-center gap-3 z-50">
+      <div className="fixed top-3 right-3 lg:top-6 lg:right-6 flex items-center gap-1.5 sm:gap-2 lg:gap-3 z-50 origin-top-right scale-90 sm:scale-95 lg:scale-100">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={(e) => {
+            e.stopPropagation();
+            openContextMenu(window.innerWidth - 188, 58);
+          }}
+          className="h-12 w-12 rounded-full glass glass-hover cursor-pointer lg:hidden"
+          title={settings.language === 'zh' ? '更多' : 'More'}
+        >
+          <MoreHorizontal className="h-6 w-6 text-foreground/80" />
+        </Button>
         <AuthButton />
         <DownloadAcceleratorButton />
         <ThemeDropdown />
@@ -234,11 +295,15 @@ export function Dashboard() {
         </div>
       )}
 
-      <div className="relative z-10 w-full max-w-5xl h-full flex flex-col items-center justify-between overflow-hidden">
+      <div className="relative z-10 w-full max-w-5xl h-full flex flex-col items-center overflow-hidden pt-[32vh] pb-24 lg:pt-0 lg:pb-0 lg:justify-between">
         
         {/* Top 50% section: Clock/Weather and Search */}
-        <div className="w-full h-1/2 flex flex-col items-center justify-center pt-4 pb-2 flex-shrink-0">
-          {settings.showClock && <Clock />}
+        <div className="w-full flex flex-col items-center justify-center pb-4 flex-shrink-0 lg:h-1/2 lg:pt-4 lg:pb-2">
+          {settings.showClock && (
+            <div className="hidden lg:block">
+              <Clock />
+            </div>
+          )}
 
         {settings.showSearch && (
           <motion.div 
@@ -255,12 +320,12 @@ export function Dashboard() {
                 delay: 0
               }
             }}
-            className="w-full max-w-xl"
+            className="w-full max-w-xl px-2 lg:px-0"
           >
             <div className="relative group">
               <input
                 type="text"
-                className="block w-full pl-16 pr-6 py-4 glass-panel rounded-full text-foreground placeholder-foreground/40 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all text-lg shadow-lg"
+                className="block w-full pl-12 pr-5 py-3.5 lg:pl-16 lg:pr-6 lg:py-4 glass-panel rounded-full text-foreground placeholder-foreground/40 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all text-base lg:text-lg shadow-lg"
                 placeholder={t.searchPlaceholder}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -270,7 +335,7 @@ export function Dashboard() {
                   }
                 }}
               />
-              <div className="absolute left-6 top-1/2 -translate-y-1/2 flex items-center pointer-events-none z-30">
+              <div className="absolute left-5 lg:left-6 top-1/2 -translate-y-1/2 flex items-center pointer-events-none z-30">
                 <svg 
                   xmlns="http://www.w3.org/2000/svg" 
                   width="24" 
@@ -281,7 +346,7 @@ export function Dashboard() {
                   strokeWidth="3" 
                   strokeLinecap="round" 
                   strokeLinejoin="round" 
-                  className="h-6 w-6 transition-all"
+                  className="h-5 w-5 lg:h-6 lg:w-6 transition-all"
                   style={{ 
                     color: settings.primaryColor === '#000000' || settings.primaryColor === '#000' 
                       ? 'var(--foreground)' 
@@ -300,12 +365,18 @@ export function Dashboard() {
         {/* Bottom 50% section: App List Container with custom hidden scroll bar */}
         <div 
           onContextMenu={handleContextMenu}
-          className="w-full h-1/2 overflow-y-auto no-scrollbar pb-6 px-4 flex flex-col items-center"
+          className="w-full flex-1 min-h-0 lg:h-1/2 overflow-y-auto no-scrollbar pb-4 lg:pb-6 px-1 sm:px-3 lg:px-4 flex flex-col items-center"
         >
-          <div className="flex flex-wrap justify-center gap-4 sm:gap-6 md:gap-8 w-full pb-10">
+          <div className="flex flex-wrap justify-center gap-3 sm:gap-4 lg:gap-8 w-full pb-8 lg:pb-10">
             {filteredApps.map((app, index) => (
               <AppCard key={app.id} app={app} index={index} />
             ))}
+            <AddAppTile
+              index={filteredApps.length}
+              onClick={() => {
+                setIsAddAppOpen(true);
+              }}
+            />
             {filteredApps.length === 0 && (
               <div className="flex flex-col items-center justify-center p-8 text-center max-w-sm mt-8 border border-dashed border-foreground/15 rounded-3xl bg-foreground/5 backdrop-blur-md">
                 <div className="h-12 w-12 rounded-full bg-foreground/10 flex items-center justify-center text-foreground/75 mb-4 animate-bounce">
