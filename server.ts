@@ -14,10 +14,12 @@ const PORT = Number(process.env.PORT || 3000);
 const dataDir = path.join(process.cwd(), "data");
 const uploadsDir = path.join(process.cwd(), "uploads");
 const avatarsDir = path.join(uploadsDir, "avatars");
+const iconsDir = path.join(uploadsDir, "icons");
 const dbPath = path.join(dataDir, "database.sqlite");
 
 fs.mkdirSync(dataDir, { recursive: true });
 fs.mkdirSync(avatarsDir, { recursive: true });
+fs.mkdirSync(iconsDir, { recursive: true });
 app.use("*", (req, _res, next) => {
   console.log(`[${new Date().toLocaleString()}][${req.method}]${req.originalUrl}`);
   next();
@@ -95,6 +97,10 @@ function buildAvatarLink(req: express.Request, file: Express.Multer.File) {
   return `${normalizeBaseUrl(req)}/uploads/avatars/${file.filename}`;
 }
 
+function buildIconLink(req: express.Request, file: Express.Multer.File) {
+  return `${normalizeBaseUrl(req)}/uploads/icons/${file.filename}`;
+}
+
 function cleanupUploadedFile(file?: Express.Multer.File) {
   if (!file) return;
   fs.unlink(file.path, (err) => {
@@ -137,6 +143,41 @@ function uploadAvatarMiddleware(req: express.Request, res: express.Response, nex
   });
 }
 
+const iconStorage = multer.diskStorage({
+  destination: (_req, _file, callback) => {
+    callback(null, iconsDir);
+  },
+  filename: (_req, file, callback) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    callback(null, `${generateUUID()}${ext || ".png"}`);
+  },
+});
+
+const iconUpload = multer({
+  storage: iconStorage,
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: (_req, file, callback) => {
+    if (file.mimetype.startsWith("image/")) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error("Only image uploads are allowed"));
+  },
+}).single("icon");
+
+function uploadIconMiddleware(req: express.Request, res: express.Response, next: express.NextFunction) {
+  iconUpload(req, res, (err) => {
+    if (!err) {
+      next();
+      return;
+    }
+    const message = err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE"
+      ? "Icon image must be less than 2MB"
+      : err.message || "Icon upload failed";
+    res.status(400).json({ error: message });
+  });
+}
+
 function authKeyMiddleware(req: express.Request, res: express.Response, next: express.NextFunction) {
   const secretKey = process.env.API_SECRET_KEY;
   if (!secretKey) {
@@ -153,6 +194,13 @@ function authKeyMiddleware(req: express.Request, res: express.Response, next: ex
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
+});
+
+app.post("/api/upload/icon", authKeyMiddleware, uploadIconMiddleware, (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: "No icon file uploaded" });
+  }
+  return res.json({ success: true, url: buildIconLink(req, req.file) });
 });
 
 app.post("/api/auth/register", authKeyMiddleware, uploadAvatarMiddleware, async (req, res) => {

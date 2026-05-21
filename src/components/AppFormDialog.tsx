@@ -40,12 +40,16 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
   const [categoryId, setCategoryId] = useState('all');
   const [iconType, setIconType] = useState<'built-in' | 'url' | 'upload'>('built-in');
   const [iconValue, setIconValue] = useState('Globe');
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Initialize form state when opened or when appToEdit changes
   useEffect(() => {
     if (open) {
+      setUploading(false);
+      setUploadError('');
       if (appToEdit) {
         setTitle(appToEdit.title);
         setUrl(appToEdit.url);
@@ -63,15 +67,40 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
     }
   }, [open, appToEdit, defaultCategoryId]);
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
+    if (!file) return;
+
+    if (file.size > 2 * 1024 * 1024) {
+      setUploadError(settings.language === 'zh' ? '图片大小不能超过 2MB。' : 'Image size must be less than 2MB.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    setUploadError('');
+    setUploading(true);
+    try {
+      const apiBase = settings.syncApiUrl.trim() || window.location.origin;
+      const endpoint = `${apiBase.replace(/\/+$/, '')}/api/upload/icon`;
+      const headers: Record<string, string> = {};
+      if (settings.syncApiKey) headers['X-API-Key'] = settings.syncApiKey;
+
+      const formData = new FormData();
+      formData.append('icon', file);
+
+      const res = await fetch(endpoint, { method: 'POST', headers, body: formData });
+      const data = await res.json();
+      if (res.ok && data.success && data.url) {
         setIconType('upload');
-        setIconValue(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+        setIconValue(data.url);
+      } else {
+        setUploadError(data.error || (settings.language === 'zh' ? '上传失败，请重试。' : 'Upload failed, please retry.'));
+      }
+    } catch (err: any) {
+      setUploadError(settings.language === 'zh' ? `网络错误: ${err.message}` : `Network error: ${err.message}`);
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -173,9 +202,10 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
                 type="button"
                 variant={iconType === 'upload' ? 'default' : 'outline'}
                 onClick={() => fileInputRef.current?.click()}
+                disabled={uploading}
                 className={cn("text-[10px] h-7 gap-1.5 cursor-pointer rounded-lg", iconType !== 'upload' && "bg-foreground/5 text-foreground/70")}
               >
-                <Icons.Upload className="w-3.5 h-3.5" /> {t.uploadImage}
+                {uploading ? <Icons.Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Icons.Upload className="w-3.5 h-3.5" />} {t.uploadImage}
               </Button>
               <input 
                 type="file" 
@@ -223,10 +253,24 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
             </div>
           )}
 
-          {iconType === 'upload' && iconValue.startsWith('data:') && (
+          {(uploading || uploadError || (iconType === 'upload' && iconValue)) && (
             <div className="space-y-2 flex flex-col items-center justify-center p-3 rounded-xl bg-foreground/5 border border-foreground/5">
-              <span className="text-[10px] text-foreground/45 mb-1.5">{settings.language === 'zh' ? '已选择的图片' : 'Selected Image'}</span>
-              <img src={iconValue} alt="Uploaded Icon Preview" className="w-12 h-12 object-contain rounded-lg shadow-md border border-foreground/10" referrerPolicy="no-referrer" />
+              {uploading ? (
+                <span className="text-[10px] text-foreground/45 flex items-center gap-1.5">
+                  <Icons.Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  {settings.language === 'zh' ? '上传中...' : 'Uploading...'}
+                </span>
+              ) : uploadError ? (
+                <span className="text-[10px] text-destructive flex items-center gap-1.5 text-center">
+                  <Icons.AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  {uploadError}
+                </span>
+              ) : (
+                <>
+                  <span className="text-[10px] text-foreground/45 mb-1.5">{settings.language === 'zh' ? '已上传的图片' : 'Uploaded Image'}</span>
+                  <img src={iconValue} alt="Uploaded Icon Preview" className="w-12 h-12 object-contain rounded-lg shadow-md border border-foreground/10" referrerPolicy="no-referrer" />
+                </>
+              )}
             </div>
           )}
         </div>
@@ -241,9 +285,10 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
           >
             {t.cancel}
           </Button>
-          <Button 
-            id="app-form-save-btn" 
+          <Button
+            id="app-form-save-btn"
             onClick={handleSave}
+            disabled={uploading}
             className="flex-1 transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer rounded-xl bg-primary text-primary-foreground"
           >
             {settings.language === 'zh' ? '完成' : 'Done'}
