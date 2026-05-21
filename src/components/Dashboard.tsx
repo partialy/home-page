@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { AlertTriangle, MoreHorizontal, Plus, PlusCircle, RefreshCw, Settings as SettingsIcon, Zap } from 'lucide-react';
+import { AlertTriangle, Globe2, MoreHorizontal, Plus, PlusCircle, RefreshCw, Settings as SettingsIcon, Zap } from 'lucide-react';
 import { AppCard } from './AppCard';
 import { Clock } from './Clock';
 import { SettingsModal } from './SettingsModal';
@@ -119,6 +119,31 @@ function DownloadAcceleratorButton() {
       </Dialog>
     </>
   );
+}
+
+function buildSearchUrl(query: string, settings: ReturnType<typeof useSettings>['settings']) {
+  const encodedQuery = encodeURIComponent(query);
+
+  if (settings.searchEngine === 'baidu') {
+    return `https://www.baidu.com/s?wd=${encodedQuery}`;
+  }
+
+  if (settings.searchEngine === 'custom' && settings.customSearchUrl.trim()) {
+    const template = settings.customSearchUrl.trim();
+    if (template.includes('{query}')) {
+      return template.replaceAll('{query}', encodedQuery);
+    }
+
+    try {
+      const url = new URL(template);
+      url.searchParams.set('q', query);
+      return url.toString();
+    } catch {
+      return `https://www.bing.com/search?q=${encodedQuery}`;
+    }
+  }
+
+  return `https://www.bing.com/search?q=${encodedQuery}`;
 }
 
 interface AddAppTileProps {
@@ -240,6 +265,17 @@ export function Dashboard() {
     return matchesSearch && matchesCategory;
   });
 
+  const openWebSearch = () => {
+    const query = searchQuery.trim();
+    if (!query) return;
+
+    openUrlInWindow(
+      buildSearchUrl(query, settings),
+      settings.language === 'zh' ? '网页搜索' : 'Web Search',
+      settings.windowFrameStyle
+    );
+  };
+
   const getBackgroundClass = () => {
     switch (settings.background) {
       case 'gradient-1':
@@ -326,17 +362,13 @@ export function Dashboard() {
             <div className="relative group">
               <input
                 type="text"
-                className="block w-full pl-12 pr-5 py-3.5 lg:pl-16 lg:pr-6 lg:py-4 glass-panel rounded-full text-foreground placeholder-foreground/40 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all text-base lg:text-lg shadow-lg"
+                className="block w-full pl-12 pr-14 py-3.5 lg:pl-16 lg:pr-16 lg:py-4 glass-panel rounded-full text-foreground placeholder-foreground/40 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all text-base lg:text-lg shadow-lg"
                 placeholder={t.searchPlaceholder}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && searchQuery) {
-                    openUrlInWindow(
-                      `https://google.com/search?q=${encodeURIComponent(searchQuery)}`,
-                      'Google Search',
-                      settings.windowFrameStyle
-                    );
+                    openWebSearch();
                   }
                 }}
               />
@@ -362,6 +394,16 @@ export function Dashboard() {
                   <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                 </svg>
               </div>
+              <button
+                type="button"
+                onClick={openWebSearch}
+                disabled={!searchQuery.trim()}
+                className="absolute right-3 lg:right-4 top-1/2 -translate-y-1/2 z-30 flex h-9 w-9 lg:h-10 lg:w-10 items-center justify-center rounded-full text-foreground/70 transition-all hover:bg-foreground/10 hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
+                title={settings.language === 'zh' ? '网页搜索' : 'Web Search'}
+                aria-label={settings.language === 'zh' ? '网页搜索' : 'Web Search'}
+              >
+                <Globe2 className="h-4 w-4 lg:h-5 lg:w-5" />
+              </button>
             </div>
           </motion.div>
         )}

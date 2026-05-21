@@ -412,6 +412,51 @@ export function SettingsModal() {
 
                 <div className="space-y-3">
                   <Label className="text-sm font-medium flex items-center gap-2">
+                    <Globe className="w-4 h-4" />
+                    {settings.language === 'zh' ? '网页搜索设置' : 'Web Search Settings'}
+                  </Label>
+                  <div className="space-y-3 p-3 rounded-lg bg-foreground/5">
+                    <div className="grid grid-cols-3 gap-2">
+                      {([
+                        { id: 'bing', label: 'Bing' },
+                        { id: 'baidu', label: settings.language === 'zh' ? '百度' : 'Baidu' },
+                        { id: 'custom', label: settings.language === 'zh' ? '自定义' : 'Custom' },
+                      ] as const).map((engine) => (
+                        <Button
+                          key={engine.id}
+                          variant={settings.searchEngine === engine.id ? 'default' : 'outline'}
+                          className={cn("h-9 text-xs", settings.searchEngine !== engine.id ? 'bg-background/40 hover:bg-background/60' : '')}
+                          onClick={() => updateSettings({ searchEngine: engine.id })}
+                        >
+                          {engine.label}
+                        </Button>
+                      ))}
+                    </div>
+
+                    {settings.searchEngine === 'custom' && (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="custom-search-url" className="text-xs text-foreground/60">
+                          {settings.language === 'zh' ? '自定义搜索 URL' : 'Custom Search URL'}
+                        </Label>
+                        <Input
+                          id="custom-search-url"
+                          value={settings.customSearchUrl}
+                          onChange={(e) => updateSettings({ customSearchUrl: e.target.value })}
+                          className="h-8 text-xs bg-background/50 border-foreground/10"
+                          placeholder="https://example.com/search?q={query}"
+                        />
+                        <p className="text-[10px] text-foreground/45 leading-relaxed">
+                          {settings.language === 'zh'
+                            ? '可使用 {query} 作为关键词占位符；不填写占位符时会自动追加 q 参数。'
+                            : 'Use {query} as the keyword placeholder, or omit it to append a q parameter automatically.'}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <Label className="text-sm font-medium flex items-center gap-2">
                     <Download className="w-4 h-4" /> {settings.language === 'zh' ? '代理下载设置' : 'Proxy Download'}
                   </Label>
                   <div className="space-y-3 p-3 rounded-lg bg-foreground/5">

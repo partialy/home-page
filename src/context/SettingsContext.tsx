@@ -7,6 +7,8 @@ const defaultSettings: DashboardSettings = {
   gridSize: 'medium',
   showClock: true,
   showSearch: true,
+  searchEngine: 'bing',
+  customSearchUrl: '',
   proxyDownloadBaseUrl: 'https://proxy-d.partialy.cn',
   proxyDownloadParamName: 'url',
   windowFrameStyle: 'mac',

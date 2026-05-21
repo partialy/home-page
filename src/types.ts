@@ -4,6 +4,8 @@ export type BackgroundStyle = 'gradient-1' | 'gradient-2' | 'gradient-3' | 'mesh
 
 export type WindowFrameStyle = 'mac' | 'win';
 
+export type SearchEngine = 'bing' | 'baidu' | 'custom';
+
 export interface AppItem {
   id: string;
   title: string;
@@ -24,6 +26,8 @@ export type DashboardSettings = {
   gridSize: 'small' | 'medium' | 'large';
   showClock: boolean;
   showSearch: boolean;
+  searchEngine: SearchEngine;
+  customSearchUrl: string;
   proxyDownloadBaseUrl: string;
   proxyDownloadParamName: string;
   windowFrameStyle: WindowFrameStyle;
