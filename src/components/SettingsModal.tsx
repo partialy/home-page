@@ -329,33 +329,35 @@ export function SettingsModal() {
           </motion.button>
         }
       />
-      <DialogContent className="sm:max-w-[800px] h-[600px] p-0 overflow-hidden glass-panel border-none bg-background/60 dark:bg-background/60 flex flex-row">
+      <DialogContent className="w-[calc(100vw-1rem)] max-w-[800px] h-[min(88vh,600px)] p-0 overflow-hidden glass-panel border-none bg-background/80 dark:bg-background/80 flex flex-col sm:flex-row">
         
         {/* Sidebar Tabs */}
-        <div className="w-[200px] border-r border-foreground/10 bg-foreground/5 pt-10 p-4 flex flex-col gap-2">
-          <div className="mb-4 px-2">
+        <div className="w-full sm:w-[200px] border-b sm:border-b-0 sm:border-r border-foreground/10 bg-foreground/5 p-3 sm:pt-10 sm:p-4 flex flex-col gap-2 shrink-0">
+          <div className="px-2 sm:mb-4">
             <h2 className="text-lg font-bold tracking-tight">{t.settings}</h2>
           </div>
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as TabType)}
-              className={cn(
-                "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer",
-                activeTab === tab.id 
-                  ? "bg-primary text-primary-foreground shadow-sm" 
-                  : "text-foreground/60 hover:bg-foreground/10 hover:text-foreground"
-              )}
-            >
-              <tab.icon className="w-4 h-4" />
-              {tab.label}
-            </button>
-          ))}
+          <div className="flex sm:flex-col gap-2 overflow-x-auto no-scrollbar">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id as TabType)}
+                className={cn(
+                  "flex items-center justify-center sm:justify-start gap-2 sm:gap-3 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all cursor-pointer whitespace-nowrap shrink-0",
+                  activeTab === tab.id 
+                    ? "bg-primary text-primary-foreground shadow-sm" 
+                    : "text-foreground/60 hover:bg-foreground/10 hover:text-foreground"
+                )}
+              >
+                <tab.icon className="w-4 h-4" />
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Content Area */}
         <div className="flex-1 flex flex-col overflow-hidden">
-          <div className="pt-10 p-6 overflow-y-auto flex-1 no-scrollbar">
+          <div className="p-4 sm:pt-10 sm:p-6 overflow-y-auto flex-1 no-scrollbar">
             
             {activeTab === 'general' && (
               <div className="space-y-6">

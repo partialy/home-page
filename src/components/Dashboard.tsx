@@ -130,9 +130,9 @@ function AddAppTile({ index, onClick }: AddAppTileProps) {
   const { settings } = useSettings();
 
   const sizeClasses = {
-    small: 'w-[4.5rem] h-[4.5rem] sm:w-20 sm:h-20 lg:w-24 lg:h-24',
-    medium: 'w-20 h-20 sm:w-24 sm:h-24 lg:w-32 lg:h-32',
-    large: 'w-24 h-24 sm:w-28 sm:h-28 lg:w-40 lg:h-40',
+    small: 'w-14 h-14 sm:w-16 sm:h-16 lg:w-24 lg:h-24',
+    medium: 'w-16 h-16 sm:w-20 sm:h-20 lg:w-32 lg:h-32',
+    large: 'w-20 h-20 sm:w-24 sm:h-24 lg:w-40 lg:h-40',
   };
 
   return (
@@ -152,10 +152,10 @@ function AddAppTile({ index, onClick }: AddAppTileProps) {
       onClick={onClick}
       className={`flex flex-col items-center justify-center gap-2 lg:gap-3 glass glass-hover rounded-2xl lg:rounded-3xl cursor-pointer group border-dashed ${sizeClasses[settings.gridSize]}`}
     >
-      <div className="p-2 lg:p-3 rounded-2xl transition-colors duration-300 group-hover:bg-white/20 dark:group-hover:bg-black/20 text-foreground/70">
-        <Plus className="w-8 h-8 sm:w-9 sm:h-9 lg:w-12 lg:h-12" strokeWidth={1.8} />
+      <div className="p-1.5 sm:p-2 lg:p-3 rounded-2xl transition-colors duration-300 group-hover:bg-white/20 dark:group-hover:bg-black/20 text-foreground/70">
+        <Plus className="w-6 h-6 sm:w-7 sm:h-7 lg:w-12 lg:h-12" strokeWidth={1.8} />
       </div>
-      <span className="font-medium text-foreground/70 group-hover:text-foreground transition-colors px-2 text-center truncate w-full text-[11px] sm:text-xs lg:text-base">
+      <span className="font-medium text-foreground/70 group-hover:text-foreground transition-colors px-2 text-center truncate w-full text-[10px] sm:text-xs lg:text-base">
         {settings.language === 'zh' ? '添加' : 'Add'}
       </span>
     </motion.button>
@@ -224,6 +224,11 @@ export function Dashboard() {
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
+    if (window.matchMedia('(max-width: 1023px)').matches) {
+      setContextMenu(null);
+      return;
+    }
+
     openContextMenu(e.clientX, e.clientY);
   };
 
@@ -295,15 +300,11 @@ export function Dashboard() {
         </div>
       )}
 
-      <div className="relative z-10 w-full max-w-5xl h-full flex flex-col items-center overflow-hidden pt-[32vh] pb-24 lg:pt-0 lg:pb-0 lg:justify-between">
+      <div className="relative z-10 w-full max-w-5xl h-full flex flex-col items-center overflow-hidden pb-24 lg:pt-0 lg:pb-0 lg:justify-between">
         
         {/* Top 50% section: Clock/Weather and Search */}
-        <div className="w-full flex flex-col items-center justify-center pb-4 flex-shrink-0 lg:h-1/2 lg:pt-4 lg:pb-2">
-          {settings.showClock && (
-            <div className="hidden lg:block">
-              <Clock />
-            </div>
-          )}
+        <div className="w-full h-[55vh] flex flex-col items-center justify-end pb-6 flex-shrink-0 lg:h-1/2 lg:justify-center lg:pt-4 lg:pb-2">
+          {settings.showClock && <Clock />}
 
         {settings.showSearch && (
           <motion.div 

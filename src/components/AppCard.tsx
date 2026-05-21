@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { motion, AnimatePresence, type Variants } from 'motion/react';
 import * as Icons from 'lucide-react';
 import { AppItem } from '../types';
@@ -21,6 +21,8 @@ export function AppCard({ app, index }: AppCardProps) {
   const [menuPos, setMenuPos] = useState({ x: 0, y: 0 });
   const [showCopied, setShowCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const longPressTimerRef = useRef<number | null>(null);
+  const didLongPressRef = useRef(false);
 
   const handleSave = (updatedApp: AppItem) => {
     const updatedApps = settings.apps.map(a => a.id === app.id ? updatedApp : a);
@@ -35,11 +37,11 @@ export function AppCard({ app, index }: AppCardProps) {
     openMenuAt(e.clientX, e.clientY);
   };
 
-  const openMenuAt = (clientX: number, clientY: number) => {
+  const openMenuAt = (clientX: number, clientY: number, preferAbove = false) => {
     const menuWidth = 170;
     const menuHeight = 190;
     let x = clientX;
-    let y = clientY;
+    let y = preferAbove ? clientY - menuHeight - 10 : clientY;
 
     if (x + menuWidth > window.innerWidth) {
       x = window.innerWidth - menuWidth - 8;
@@ -53,6 +55,41 @@ export function AppCard({ app, index }: AppCardProps) {
 
     setMenuPos({ x, y });
     setShowMenu(true);
+  };
+
+  const isTouchLayout = () => {
+    return window.matchMedia('(max-width: 1023px)').matches;
+  };
+
+  const openApp = () => {
+    if (isTouchLayout()) {
+      window.open(app.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    openUrlInWindow(app.url, app.title);
+  };
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    if (!isTouchLayout() || e.pointerType === 'mouse' || isEditing) return;
+
+    didLongPressRef.current = false;
+    clearLongPressTimer();
+    longPressTimerRef.current = window.setTimeout(() => {
+      didLongPressRef.current = true;
+      openMenuAt(e.clientX, e.clientY, true);
+    }, 520);
+  };
+
+  const handlePointerEnd = () => {
+    clearLongPressTimer();
   };
 
   const renderIcon = () => {
@@ -72,21 +109,21 @@ export function AppCard({ app, index }: AppCardProps) {
   };
 
   const sizeClasses = {
-    small: 'w-[4.5rem] h-[4.5rem] sm:w-20 sm:h-20 lg:w-24 lg:h-24',
-    medium: 'w-20 h-20 sm:w-24 sm:h-24 lg:w-32 lg:h-32',
-    large: 'w-24 h-24 sm:w-28 sm:h-28 lg:w-40 lg:h-40',
+    small: 'w-14 h-14 sm:w-16 sm:h-16 lg:w-24 lg:h-24',
+    medium: 'w-16 h-16 sm:w-20 sm:h-20 lg:w-32 lg:h-32',
+    large: 'w-20 h-20 sm:w-24 sm:h-24 lg:w-40 lg:h-40',
   };
 
   const iconSizeClasses = {
-    small: 'w-7 h-7 sm:w-8 sm:h-8 lg:w-10 lg:h-10',
-    medium: 'w-8 h-8 sm:w-9 sm:h-9 lg:w-12 lg:h-12',
-    large: 'w-10 h-10 sm:w-12 sm:h-12 lg:w-16 lg:h-16',
+    small: 'w-5 h-5 sm:w-6 sm:h-6 lg:w-10 lg:h-10',
+    medium: 'w-6 h-6 sm:w-7 sm:h-7 lg:w-12 lg:h-12',
+    large: 'w-8 h-8 sm:w-9 sm:h-9 lg:w-16 lg:h-16',
   };
 
   const textClasses = {
-    small: 'text-[11px] sm:text-xs lg:text-sm',
-    medium: 'text-xs sm:text-sm lg:text-base',
-    large: 'text-sm sm:text-base lg:text-lg',
+    small: 'text-[10px] sm:text-[11px] lg:text-sm',
+    medium: 'text-[11px] sm:text-xs lg:text-base',
+    large: 'text-xs sm:text-sm lg:text-lg',
   };
 
   const variants: Variants = {
@@ -128,31 +165,26 @@ export function AppCard({ app, index }: AppCardProps) {
         whileTap="tap"
         onClick={(e) => {
           e.preventDefault();
-          openUrlInWindow(app.url, app.title);
+          if (didLongPressRef.current) {
+            didLongPressRef.current = false;
+            return;
+          }
+          openApp();
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            openUrlInWindow(app.url, app.title);
+            openApp();
           }
         }}
         onContextMenu={handleContextMenu}
+        onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onPointerLeave={handlePointerEnd}
         className={`relative flex flex-col items-center justify-center gap-2 lg:gap-3 glass glass-hover rounded-2xl lg:rounded-3xl cursor-pointer group ${sizeClasses[settings.gridSize]}`}
       >
-        <button
-          type="button"
-          aria-label={settings.language === 'zh' ? '打开应用菜单' : 'Open app menu'}
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const rect = e.currentTarget.getBoundingClientRect();
-            openMenuAt(rect.right - 4, rect.bottom + 6);
-          }}
-          className="absolute right-1.5 top-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-background/60 text-foreground/70 opacity-100 backdrop-blur-md transition-colors hover:bg-foreground/10 lg:hidden"
-        >
-          <Icons.MoreHorizontal className="h-4 w-4" />
-        </button>
-        <div className="p-2 lg:p-3 rounded-2xl transition-colors duration-300 group-hover:bg-white/20 dark:group-hover:bg-black/20 text-foreground/80">
+        <div className="p-1.5 sm:p-2 lg:p-3 rounded-2xl transition-colors duration-300 group-hover:bg-white/20 dark:group-hover:bg-black/20 text-foreground/80">
           {renderIcon()}
         </div>
         <span className={`font-medium text-foreground/80 group-hover:text-foreground transition-colors px-2 text-center truncate w-full ${textClasses[settings.gridSize]}`}>

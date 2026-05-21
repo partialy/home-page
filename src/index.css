@@ -176,3 +176,7 @@
     }
   }
 }
+
+* {
+  user-select: none;
+}

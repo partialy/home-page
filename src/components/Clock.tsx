@@ -111,7 +111,7 @@ export function Clock() {
         ease: "easeOut",
         scale: { type: "spring", stiffness: 300, damping: 20 }
       }}
-      className="flex flex-col items-center justify-center mb-4 drop-shadow-sm select-none cursor-default"
+      className="flex flex-col items-center justify-center mb-5 sm:mb-6 lg:mb-4 drop-shadow-sm select-none cursor-default"
     >
       {weather && (
         <motion.div 
@@ -119,7 +119,7 @@ export function Clock() {
           animate={{ opacity: 1, scale: 1 }}
           whileHover={{ scale: 1.1, y: -2 }}
           transition={{ type: "spring", stiffness: 400, damping: 15 }}
-          className="flex items-center gap-3 px-4 py-1.5 rounded-full glass mb-3 text-foreground/80 text-sm font-medium cursor-pointer"
+          className="flex items-center gap-2 lg:gap-3 px-2.5 lg:px-4 py-1 lg:py-1.5 rounded-full glass mb-2.5 lg:mb-3 text-foreground/80 text-[11px] lg:text-sm font-medium cursor-pointer"
         >
           <div className="flex items-center gap-1.5">
             <MapPin className="w-3 h-3 opacity-60" />
@@ -136,7 +136,7 @@ export function Clock() {
       <motion.h1 
         whileHover={{ scale: 1.05 }}
         transition={{ type: "spring", stiffness: 300, damping: 15 }}
-        className="text-6xl md:text-8xl font-bold tracking-tighter tabular-nums text-transparent bg-clip-text bg-gradient-to-b from-foreground to-foreground/70 cursor-default leading-none"
+        className="text-[2.15rem] sm:text-4xl lg:text-8xl font-bold tracking-tighter tabular-nums text-transparent bg-clip-text bg-gradient-to-b from-foreground to-foreground/70 cursor-default leading-none"
       >
         {formatTime(time)}
       </motion.h1>
@@ -144,13 +144,13 @@ export function Clock() {
       <motion.div 
         whileHover={{ scale: 1.05 }}
         transition={{ type: "spring", stiffness: 300, damping: 15 }}
-        className="flex flex-col items-center mt-2 cursor-default"
+        className="flex flex-col items-center mt-2 lg:mt-2 cursor-default"
       >
-        <p className="text-base md:text-xl font-medium text-foreground/80 tracking-wide uppercase">
+        <p className="text-xs sm:text-sm lg:text-xl font-medium text-foreground/80 tracking-wide uppercase leading-snug">
           {formatDate(time)}
         </p>
         {lunarDate && (
-          <p className="text-xs md:text-sm font-medium text-foreground/50 mt-0.5">
+          <p className="text-[11px] sm:text-xs lg:text-sm font-medium text-foreground/50 mt-1.5 lg:mt-0.5 leading-snug">
             {lunarDate}
           </p>
         )}
