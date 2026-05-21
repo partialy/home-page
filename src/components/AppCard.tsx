@@ -11,9 +11,14 @@ interface AppCardProps {
   app: AppItem;
   index: number;
   key?: React.Key;
+  isDragging?: boolean;
+  onDragStart?: (appId: string) => void;
+  onDragOver?: (appId: string) => void;
+  onDrop?: (appId: string) => void;
+  onDragEnd?: () => void;
 }
 
-export function AppCard({ app, index }: AppCardProps) {
+export function AppCard({ app, index, isDragging = false, onDragStart, onDragOver, onDrop, onDragEnd }: AppCardProps) {
   const { settings, updateSettings } = useSettings();
   const t = translations[settings.language];
 
@@ -23,6 +28,7 @@ export function AppCard({ app, index }: AppCardProps) {
   const [isEditing, setIsEditing] = useState(false);
   const longPressTimerRef = useRef<number | null>(null);
   const didLongPressRef = useRef(false);
+  const didDragRef = useRef(false);
 
   const handleSave = (updatedApp: AppItem) => {
     const updatedApps = settings.apps.map(a => a.id === app.id ? updatedApp : a);
@@ -90,6 +96,37 @@ export function AppCard({ app, index }: AppCardProps) {
 
   const handlePointerEnd = () => {
     clearLongPressTimer();
+  };
+
+  const handleDragStart = (e: React.DragEvent) => {
+    if (isEditing || showMenu) {
+      e.preventDefault();
+      return;
+    }
+
+    didDragRef.current = true;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', app.id);
+    onDragStart?.(app.id);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    onDragOver?.(app.id);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onDrop?.(app.id);
+  };
+
+  const handleDragEnd = () => {
+    onDragEnd?.();
+    window.setTimeout(() => {
+      didDragRef.current = false;
+    }, 0);
   };
 
   const renderIcon = () => {
@@ -165,6 +202,10 @@ export function AppCard({ app, index }: AppCardProps) {
         whileTap="tap"
         onClick={(e) => {
           e.preventDefault();
+          if (didDragRef.current) {
+            didDragRef.current = false;
+            return;
+          }
           if (didLongPressRef.current) {
             didLongPressRef.current = false;
             return;
@@ -182,7 +223,12 @@ export function AppCard({ app, index }: AppCardProps) {
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
         onPointerLeave={handlePointerEnd}
-        className={`relative flex flex-col items-center justify-center gap-2 lg:gap-3 glass glass-hover rounded-2xl lg:rounded-3xl cursor-pointer group ${sizeClasses[settings.gridSize]}`}
+        draggable={!isEditing && !showMenu}
+        onDragStartCapture={handleDragStart}
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+        onDragEndCapture={handleDragEnd}
+        className={`relative flex flex-col items-center justify-center gap-2 lg:gap-3 glass glass-hover rounded-2xl lg:rounded-3xl cursor-pointer group transition-opacity ${isDragging ? 'opacity-45 ring-2 ring-primary/45' : ''} ${sizeClasses[settings.gridSize]}`}
       >
         <div className="p-1.5 sm:p-2 lg:p-3 rounded-2xl transition-colors duration-300 group-hover:bg-white/20 dark:group-hover:bg-black/20 text-foreground/80">
           {renderIcon()}

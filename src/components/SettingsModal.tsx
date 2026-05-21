@@ -255,6 +255,18 @@ export function SettingsModal() {
     setConfirmDelete(null);
   };
 
+  const handleMoveApp = (id: string, direction: 'up' | 'down') => {
+    const currentIndex = settings.apps.findIndex(app => app.id === id);
+    const targetIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
+
+    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= settings.apps.length) return;
+
+    const nextApps = [...settings.apps];
+    const [movedApp] = nextApps.splice(currentIndex, 1);
+    nextApps.splice(targetIndex, 0, movedApp);
+    updateSettings({ apps: nextApps });
+  };
+
   const handleSaveApp = (app: AppItem) => {
     const exists = settings.apps.some(a => a.id === app.id);
     if (exists) {
@@ -794,7 +806,7 @@ export function SettingsModal() {
                   </div>
 
                   <div className="space-y-3">
-                    {settings.apps.map((app) => (
+                    {settings.apps.map((app, index) => (
                       <div key={app.id} className={cn(
                         "p-3 rounded-xl border transition-all flex items-center gap-4 group",
                         isAppFormOpen && editingApp?.id === app.id ? "border-primary bg-primary/5 shadow-sm" : "border-foreground/10 bg-foreground/5"
@@ -810,7 +822,27 @@ export function SettingsModal() {
                           <h4 className="text-xs font-bold truncate">{app.title}</h4>
                           <p className="text-[10px] text-foreground/40 truncate">{app.url}</p>
                         </div>
-                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex items-center gap-1 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            disabled={index === 0}
+                            onClick={() => handleMoveApp(app.id, 'up')}
+                            title={settings.language === 'zh' ? '上移' : 'Move up'}
+                            className="cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <Icons.ArrowUp className="w-3 h-3" />
+                          </Button>
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            disabled={index === settings.apps.length - 1}
+                            onClick={() => handleMoveApp(app.id, 'down')}
+                            title={settings.language === 'zh' ? '下移' : 'Move down'}
+                            className="cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <Icons.ArrowDown className="w-3 h-3" />
+                          </Button>
                           <Button size="icon-xs" variant="ghost" onClick={() => {
                             setEditingApp(app);
                             setIsAppFormOpen(true);

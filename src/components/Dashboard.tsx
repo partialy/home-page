@@ -203,6 +203,7 @@ export function Dashboard() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isAddAppOpen, setIsAddAppOpen] = useState(false);
+  const [draggingAppId, setDraggingAppId] = useState<string | null>(null);
   
   const lastDefaultRef = useRef(settings.defaultCategoryId);
 
@@ -264,6 +265,19 @@ export function Dashboard() {
     const matchesCategory = activeCategoryId === 'all' || app.categoryId === activeCategoryId;
     return matchesSearch && matchesCategory;
   });
+
+  const reorderApps = (sourceId: string, targetId: string) => {
+    if (sourceId === targetId) return;
+
+    const sourceIndex = settings.apps.findIndex(app => app.id === sourceId);
+    const targetIndex = settings.apps.findIndex(app => app.id === targetId);
+    if (sourceIndex < 0 || targetIndex < 0) return;
+
+    const nextApps = [...settings.apps];
+    const [movedApp] = nextApps.splice(sourceIndex, 1);
+    nextApps.splice(targetIndex, 0, movedApp);
+    updateSettings({ apps: nextApps });
+  };
 
   const openWebSearch = () => {
     const query = searchQuery.trim();
@@ -416,7 +430,21 @@ export function Dashboard() {
         >
           <div className="flex flex-wrap justify-center gap-3 sm:gap-4 lg:gap-8 w-full pb-8 lg:pb-10">
             {filteredApps.map((app, index) => (
-              <AppCard key={app.id} app={app} index={index} />
+              <AppCard
+                key={app.id}
+                app={app}
+                index={index}
+                isDragging={draggingAppId === app.id}
+                onDragStart={setDraggingAppId}
+                onDragOver={() => undefined}
+                onDrop={(targetId) => {
+                  if (draggingAppId) {
+                    reorderApps(draggingAppId, targetId);
+                  }
+                  setDraggingAppId(null);
+                }}
+                onDragEnd={() => setDraggingAppId(null)}
+              />
             ))}
             {filteredApps.length > 0 && (
               <AddAppTile
