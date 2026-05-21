@@ -16,9 +16,26 @@ import { Input } from '@/components/ui/input';
 import { openUrlInWindow } from '../lib/win';
 
 function DownloadAcceleratorButton() {
+  const { settings } = useSettings();
   const [isOpen, setIsOpen] = useState(false);
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
+
+  const buildProxyUrl = (targetUrl: string) => {
+    const proxyBase = settings.proxyDownloadBaseUrl.trim();
+    const paramName = settings.proxyDownloadParamName.trim();
+
+    if (!proxyBase) {
+      throw new Error(settings.language === 'zh' ? '代理下载 base 不能为空。' : 'Proxy base URL is required.');
+    }
+    if (!paramName) {
+      throw new Error(settings.language === 'zh' ? '代理下载参数字段不能为空。' : 'Proxy parameter name is required.');
+    }
+
+    const proxyUrl = new URL(proxyBase);
+    proxyUrl.searchParams.set(paramName, targetUrl);
+    return proxyUrl.toString();
+  };
 
   const handleConfirm = () => {
     const trimmedUrl = url.trim();
@@ -27,9 +44,14 @@ function DownloadAcceleratorButton() {
       return;
     }
 
-    setError('');
-    setIsOpen(false);
-    window.open(`https://proxy-d.partialy.cn?url=${encodeURIComponent(trimmedUrl)}`, '_blank', 'noopener,noreferrer');
+    try {
+      const proxyUrl = buildProxyUrl(trimmedUrl);
+      setError('');
+      setIsOpen(false);
+      window.open(proxyUrl, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : (settings.language === 'zh' ? '代理下载配置无效。' : 'Invalid proxy download settings.'));
+    }
   };
 
   return (

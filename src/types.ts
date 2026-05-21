@@ -22,6 +22,8 @@ export type DashboardSettings = {
   gridSize: 'small' | 'medium' | 'large';
   showClock: boolean;
   showSearch: boolean;
+  proxyDownloadBaseUrl: string;
+  proxyDownloadParamName: string;
   language: 'en' | 'zh';
   showLunar: boolean;
   showSeconds: boolean;

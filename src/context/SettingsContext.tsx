@@ -7,6 +7,8 @@ const defaultSettings: DashboardSettings = {
   gridSize: 'medium',
   showClock: true,
   showSearch: true,
+  proxyDownloadBaseUrl: 'https://proxy-d.partialy.cn',
+  proxyDownloadParamName: 'url',
   language: 'zh',
   showLunar: true,
   showSeconds: false,
@@ -158,6 +160,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
             const remoteSettings = await pullFromCloud(parsed);
             if (remoteSettings && Array.isArray(remoteSettings.categories) && Array.isArray(remoteSettings.apps)) {
               setSettings({
+                ...defaultSettings,
                 ...remoteSettings,
                 syncApiUrl: parsed.syncApiUrl,
                 syncApiKey: parsed.syncApiKey,
@@ -223,6 +226,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       const remoteSettings = await pullFromCloud(currentSettings);
       if (remoteSettings && Array.isArray(remoteSettings.categories) && Array.isArray(remoteSettings.apps)) {
         currentSettings = {
+          ...defaultSettings,
           ...currentSettings,
           ...remoteSettings,
           syncApiUrl: currentSettings.syncApiUrl,

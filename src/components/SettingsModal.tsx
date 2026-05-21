@@ -393,6 +393,39 @@ export function SettingsModal() {
                     />
                   </div>
                 </div>
+
+                <div className="space-y-3">
+                  <Label className="text-sm font-medium flex items-center gap-2">
+                    <Download className="w-4 h-4" /> {settings.language === 'zh' ? '代理下载设置' : 'Proxy Download'}
+                  </Label>
+                  <div className="space-y-3 p-3 rounded-lg bg-foreground/5">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="proxy-download-base-url" className="text-xs text-foreground/60">
+                        {settings.language === 'zh' ? 'Base 地址' : 'Base URL'}
+                      </Label>
+                      <Input
+                        id="proxy-download-base-url"
+                        value={settings.proxyDownloadBaseUrl}
+                        onChange={(e) => updateSettings({ proxyDownloadBaseUrl: e.target.value })}
+                        className="h-8 text-xs bg-background/50 border-foreground/10"
+                        placeholder="https://proxy-d.partialy.cn"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="proxy-download-param-name" className="text-xs text-foreground/60">
+                        {settings.language === 'zh' ? '参数字段' : 'Parameter Name'}
+                      </Label>
+                      <Input
+                        id="proxy-download-param-name"
+                        value={settings.proxyDownloadParamName}
+                        onChange={(e) => updateSettings({ proxyDownloadParamName: e.target.value })}
+                        className="h-8 text-xs bg-background/50 border-foreground/10"
+                        placeholder="url"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 
