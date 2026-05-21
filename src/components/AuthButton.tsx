@@ -128,13 +128,29 @@ export function AuthButton() {
         setAuthStatus('success');
         setAuthMessage(zh ? '连接云认证成功！' : 'Authentication success!');
 
-        updateSettings({
+        const authenticatedSettings = {
+          ...settings,
           syncUserUuid: data.user.uuid,
           syncUserEmail: data.user.email,
           syncUserNickname: data.user.nickname,
           syncUserAvatar: data.user.avatar || null,
           syncEnabled: true,
-        });
+        };
+        const remote = await pullFromCloud(authenticatedSettings);
+        if (remote && Array.isArray(remote.categories) && Array.isArray(remote.apps)) {
+          updateSettings({
+            ...remote,
+            syncApiUrl: settings.syncApiUrl,
+            syncApiKey: settings.syncApiKey,
+            syncUserUuid: data.user.uuid,
+            syncUserEmail: data.user.email,
+            syncUserNickname: data.user.nickname,
+            syncUserAvatar: data.user.avatar || remote.syncUserAvatar || null,
+            syncEnabled: true,
+          }, { push: false });
+        } else {
+          updateSettings(authenticatedSettings, { push: false });
+        }
 
         // Reset inputs
         setPassword('');
@@ -188,7 +204,7 @@ export function AuthButton() {
         syncUserEmail: settings.syncUserEmail,
         syncUserNickname: settings.syncUserNickname,
         syncUserAvatar: settings.syncUserAvatar,
-      });
+      }, { push: false });
       setManualSyncStatus('success');
       setManualSyncMessage(zh ? '同步下载覆盖成功！' : 'Successfully configured pulled database.');
     } else {
@@ -266,22 +282,22 @@ export function AuthButton() {
       </motion.button>
 
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
-        <DialogContent className="max-w-md sm:max-w-[460px] max-h-[90vh] overflow-y-auto w-full glass-panel border border-foreground/10 bg-background/95 dark:bg-background/95 text-foreground leading-relaxed p-5">
-          <DialogHeader className="mb-2">
-            <DialogTitle className="text-xl font-bold flex items-center gap-2">
+        <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-[460px] max-h-[88dvh] overflow-y-auto no-scrollbar glass-panel border border-foreground/10 bg-background/95 dark:bg-background/95 text-foreground leading-relaxed p-4 sm:p-5 rounded-2xl sm:rounded-3xl">
+          <DialogHeader className="mb-2 pr-8 sm:pr-0">
+            <DialogTitle className="text-base sm:text-xl font-bold flex items-center gap-2 leading-snug">
               {settings.syncUserUuid ? (
                 <>
-                  <Sparkles className="w-5 h-5 text-indigo-500 animate-pulse" />
+                  <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-500 animate-pulse shrink-0" />
                   <span>{zh ? '您的云同步中心' : 'Cloud Sync Center'}</span>
                 </>
               ) : (
                 <>
-                  <User className="w-5 h-5 text-indigo-500" />
+                  <User className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-500 shrink-0" />
                   <span>{authMode === 'login' ? (zh ? '关联同步登录' : 'Sign In') : (zh ? '注册云书签新账户' : 'Create Account')}</span>
                 </>
               )}
             </DialogTitle>
-            <DialogDescription className="text-xs text-foreground/50">
+            <DialogDescription className="text-[11px] sm:text-xs text-foreground/50 leading-relaxed">
               {settings.syncUserUuid 
                 ? (zh ? '实时备份及云端书签数据状态中心' : 'Manage your real-time bookmark assets')
                 : (zh ? '同步并保存您的个性化主页布局。' : 'Sync and secure your home dashboard layout.')
@@ -291,13 +307,13 @@ export function AuthButton() {
 
           {!settings.syncUserUuid ? (
             /* Login & Register Layout */
-            <div className="space-y-4 pt-1">
+            <div className="space-y-3 sm:space-y-4 pt-1">
               {/* Tabs */}
               <div className="flex border border-foreground/10 rounded-xl p-0.5 bg-foreground/5 select-none">
                 <button
                   type="button"
                   className={cn(
-                    "flex-1 py-1.5 text-xs rounded-lg font-bold transition-all cursor-pointer",
+                    "flex-1 py-2 sm:py-1.5 text-xs rounded-lg font-bold transition-all cursor-pointer",
                     authMode === 'login' ? "bg-background text-foreground shadow" : "text-foreground/50 hover:text-foreground"
                   )}
                   onClick={() => {
@@ -311,7 +327,7 @@ export function AuthButton() {
                 <button
                   type="button"
                   className={cn(
-                    "flex-1 py-1.5 text-xs rounded-lg font-bold transition-all cursor-pointer",
+                    "flex-1 py-2 sm:py-1.5 text-xs rounded-lg font-bold transition-all cursor-pointer",
                     authMode === 'register' ? "bg-background text-foreground shadow" : "text-foreground/50 hover:text-foreground"
                   )}
                   onClick={() => {
@@ -325,7 +341,7 @@ export function AuthButton() {
               </div>
 
               {/* Form */}
-              <form onSubmit={handleAuth} className="space-y-3">
+              <form onSubmit={handleAuth} className="space-y-2.5 sm:space-y-3">
                 {authMode === 'register' && (
                   <div className="space-y-1">
                     <Label htmlFor="nickname" className="text-xs font-semibold text-foreground/85">
@@ -336,7 +352,7 @@ export function AuthButton() {
                       placeholder={zh ? "您的称呼" : "e.g. John"}
                       value={nickname}
                       onChange={(e) => setNickname(e.target.value)}
-                      className="bg-foreground/5 border-foreground/10 text-xs py-4"
+                      className="h-10 sm:h-9 bg-foreground/5 border-foreground/10 text-xs"
                       required
                     />
                   </div>
@@ -352,7 +368,7 @@ export function AuthButton() {
                     placeholder="name@example.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="bg-foreground/5 border-foreground/10 text-xs py-4 font-sans"
+                    className="h-10 sm:h-9 bg-foreground/5 border-foreground/10 text-xs font-sans"
                     required
                   />
                 </div>
@@ -367,7 +383,7 @@ export function AuthButton() {
                     placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="bg-foreground/5 border-foreground/10 text-xs py-4 font-sans"
+                    className="h-10 sm:h-9 bg-foreground/5 border-foreground/10 text-xs font-sans"
                     required
                   />
                 </div>
@@ -375,7 +391,7 @@ export function AuthButton() {
                 {/* Avatar Settings for Registration Mode */}
                 {authMode === 'register' && (
                   <div className="space-y-2 p-3 bg-foreground/5 border border-foreground/5 rounded-xl">
-                    <Label className="text-xs font-bold text-foreground/80 flex items-center justify-between">
+                    <Label className="text-xs font-bold text-foreground/80 flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:justify-between">
                       <span>{zh ? '账户个性化头像 (可选)' : 'Profile Avatar (Optional)'}</span>
                       <span className="text-[10px] bg-foreground/10 px-1.5 py-0.5 rounded text-foreground/60">
                         {avatarInputType === 'none' && (zh ? '默认文字' : 'Text Fallback')}
@@ -385,12 +401,12 @@ export function AuthButton() {
                     </Label>
 
                     {/* Input selector tabs */}
-                    <div className="grid grid-cols-3 gap-1.5 p-0.5 bg-background/50 rounded-lg">
+                    <div className="grid grid-cols-3 gap-1 p-0.5 bg-background/50 rounded-lg">
                       <button
                         type="button"
                         onClick={() => setAvatarInputType('none')}
                         className={cn(
-                          "py-1 text-[11px] font-medium rounded cursor-pointer",
+                          "py-1.5 sm:py-1 text-[10px] sm:text-[11px] font-medium rounded cursor-pointer",
                           avatarInputType === 'none' ? "bg-foreground/10 font-bold" : "text-foreground/60"
                         )}
                       >
@@ -400,7 +416,7 @@ export function AuthButton() {
                         type="button"
                         onClick={() => setAvatarInputType('upload')}
                         className={cn(
-                          "py-1 text-[11px] font-medium rounded cursor-pointer",
+                          "py-1.5 sm:py-1 text-[10px] sm:text-[11px] font-medium rounded cursor-pointer",
                           avatarInputType === 'upload' ? "bg-foreground/10 font-bold" : "text-foreground/60"
                         )}
                       >
@@ -410,7 +426,7 @@ export function AuthButton() {
                         type="button"
                         onClick={() => setAvatarInputType('link')}
                         className={cn(
-                          "py-1 text-[11px] font-medium rounded cursor-pointer",
+                          "py-1.5 sm:py-1 text-[10px] sm:text-[11px] font-medium rounded cursor-pointer",
                           avatarInputType === 'link' ? "bg-foreground/10 font-bold" : "text-foreground/60"
                         )}
                       >
@@ -421,13 +437,13 @@ export function AuthButton() {
                     {/* Conditional inputs */}
                     {avatarInputType === 'upload' && (
                       <div className="space-y-2 pt-1">
-                        <div className="flex items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                           <Button
                             type="button"
                             variant="outline"
                             size="sm"
                             onClick={() => fileInputRef.current?.click()}
-                            className="text-xs bg-background/20 font-medium cursor-pointer"
+                            className="text-xs bg-background/20 font-medium cursor-pointer h-8"
                           >
                             <Upload className="w-3.5 h-3.5 mr-1.5" />
                             {uploadedAvatar ? (zh ? '重新选择' : 'Change Image') : (zh ? '选择图片' : 'Choose file')}
@@ -486,7 +502,7 @@ export function AuthButton() {
 
                 <Button
                   type="submit"
-                  className="w-full text-xs font-bold py-5 cursor-pointer mt-2"
+                  className="w-full text-xs font-bold h-11 sm:py-5 cursor-pointer mt-2"
                   disabled={authStatus === 'loading'}
                 >
                   <Fingerprint className="w-4 h-4 mr-1.5" />
@@ -499,21 +515,21 @@ export function AuthButton() {
             </div>
           ) : (
             /* Logged In Dashboard Mode */
-            <div className="space-y-4 pt-1">
-              <div className="flex items-center gap-3.5 p-4 bg-foreground/5 border border-foreground/5 rounded-2xl">
+            <div className="space-y-3 sm:space-y-4 pt-1">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 sm:p-4 bg-foreground/5 border border-foreground/5 rounded-2xl">
                 {settings.syncUserAvatar ? (
                   <img
                     src={settings.syncUserAvatar}
                     alt={settings.syncUserNickname || 'User'}
-                    className="w-14 h-14 rounded-full object-cover border border-indigo-500/30 shadow-md"
+                    className="w-12 h-12 sm:w-14 sm:h-14 rounded-full object-cover border border-indigo-500/30 shadow-md"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <div className={cn("w-14 h-14 rounded-full flex items-center justify-center text-white text-xl font-bold select-none bg-gradient-to-tr shadow-md", avatarBg)}>
+                  <div className={cn("w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-white text-lg sm:text-xl font-bold select-none bg-gradient-to-tr shadow-md", avatarBg)}>
                     {nicknameFirstChar}
                   </div>
                 )}
-                <div className="flex-1 min-w-0 select-text">
+                <div className="w-full flex-1 min-w-0 select-text">
                   <h4 className="text-sm font-bold text-foreground truncate">{settings.syncUserNickname}</h4>
                   <p className="text-[11px] text-foreground/50 font-sans truncate">{settings.syncUserEmail}</p>
                   <p className="text-[9px] text-foreground/35 font-mono truncate mt-0.5">UID: {settings.syncUserUuid}</p>
@@ -522,7 +538,7 @@ export function AuthButton() {
                   id="header-signout-btn"
                   variant="ghost"
                   onClick={handleSignOut}
-                  className="text-xs text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer px-2.5 py-1.5 flex-shrink-0 rounded-lg h-auto"
+                  className="text-xs text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer px-2.5 py-2 flex-shrink-0 rounded-lg h-auto w-full sm:w-auto"
                 >
                   <LogOut className="w-3.5 h-3.5 mr-1" />
                   {zh ? '登出' : 'Sign Out'}
@@ -530,13 +546,13 @@ export function AuthButton() {
               </div>
 
               {/* Automatic Synchronisation Toggle */}
-              <div className="p-4 rounded-xl bg-foreground/5 border border-foreground/5 space-y-3">
-                <div className="flex items-center justify-between">
+              <div className="p-3 sm:p-4 rounded-xl bg-foreground/5 border border-foreground/5 space-y-3">
+                <div className="flex items-center justify-between gap-3">
                   <div className="space-y-0.5 pr-2">
                     <Label htmlFor="auto-sync-status-auth" className="text-xs font-bold text-foreground">
                       {zh ? '开启全自动实时同步' : 'Full Automatic Sync'}
                     </Label>
-                    <p className="text-[11px] text-foreground/45 leading-relaxed font-sans">
+                    <p className="text-[10px] sm:text-[11px] text-foreground/45 leading-relaxed font-sans">
                       {zh 
                         ? '开启后，添加/编辑书签及外观设定等，均会智能同步到云端数据库。'
                         : 'Bookmarks and style changes instantly saved on cloud servers.'}
@@ -556,10 +572,10 @@ export function AuthButton() {
                   {zh ? '手动云操作备份覆盖控制' : 'Manual Database Overwrite Commands'}
                 </Label>
                 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
                   <Button
                     variant="outline"
-                    className="text-xs py-6 flex flex-col items-center justify-center gap-1 bg-background/40 hover:bg-background/60 cursor-pointer text-center"
+                    className="text-xs py-4 sm:py-6 flex flex-col items-center justify-center gap-1 bg-background/40 hover:bg-background/60 cursor-pointer text-center"
                     onClick={handleManualPush}
                     disabled={manualSyncStatus === 'loading'}
                   >
@@ -569,7 +585,7 @@ export function AuthButton() {
 
                   <Button
                     variant="outline"
-                    className="text-xs py-6 flex flex-col items-center justify-center gap-1 bg-background/40 hover:bg-background/60 cursor-pointer text-center"
+                    className="text-xs py-4 sm:py-6 flex flex-col items-center justify-center gap-1 bg-background/40 hover:bg-background/60 cursor-pointer text-center"
                     onClick={handleManualPull}
                     disabled={manualSyncStatus === 'loading'}
                   >

@@ -9,6 +9,7 @@ const defaultSettings: DashboardSettings = {
   showSearch: true,
   proxyDownloadBaseUrl: 'https://proxy-d.partialy.cn',
   proxyDownloadParamName: 'url',
+  windowFrameStyle: 'mac',
   language: 'zh',
   showLunar: true,
   showSeconds: false,
@@ -40,10 +41,43 @@ const defaultSettings: DashboardSettings = {
 
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
 
+function normalizeSettings(saved?: Partial<DashboardSettings> | null): DashboardSettings {
+  return saved ? { ...defaultSettings, ...saved } : defaultSettings;
+}
+
+function readLocalSettings() {
+  const saved = localStorage.getItem('dashboard-settings');
+  if (!saved) return null;
+
+  return normalizeSettings(JSON.parse(saved));
+}
+
+function isValidRemoteSettings(value: DashboardSettings | null): value is DashboardSettings {
+  return Boolean(value && Array.isArray(value.categories) && Array.isArray(value.apps));
+}
+
+function mergeRemoteSettings(localSettings: DashboardSettings, remoteSettings: DashboardSettings): DashboardSettings {
+  return {
+    ...defaultSettings,
+    ...remoteSettings,
+    syncApiUrl: localSettings.syncApiUrl,
+    syncApiKey: localSettings.syncApiKey,
+    syncEnabled: localSettings.syncEnabled,
+    syncUserUuid: localSettings.syncUserUuid,
+    syncUserEmail: localSettings.syncUserEmail,
+    syncUserNickname: localSettings.syncUserNickname,
+    syncUserAvatar: localSettings.syncUserAvatar || remoteSettings.syncUserAvatar || null,
+  };
+}
+
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<DashboardSettings>(() => {
-    const saved = localStorage.getItem('dashboard-settings');
-    return saved ? { ...defaultSettings, ...JSON.parse(saved) } : defaultSettings;
+    try {
+      return readLocalSettings() || defaultSettings;
+    } catch (e) {
+      console.error("Failed to parse settings from local storage:", e);
+      return defaultSettings;
+    }
   });
 
   const [isDarkMode, setIsDarkMode] = useState(false);
@@ -148,36 +182,28 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     return null;
   };
 
-  // 1. Pull on load (mount)
-  useEffect(() => {
-    const initSyncFromCloud = async () => {
-      // Need to retrieve settings from localStorage first to check credentials
-      const saved = localStorage.getItem('dashboard-settings');
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (parsed.syncEnabled && parsed.syncUserUuid) {
-            const remoteSettings = await pullFromCloud(parsed);
-            if (remoteSettings && Array.isArray(remoteSettings.categories) && Array.isArray(remoteSettings.apps)) {
-              setSettings({
-                ...defaultSettings,
-                ...remoteSettings,
-                syncApiUrl: parsed.syncApiUrl,
-                syncApiKey: parsed.syncApiKey,
-                syncEnabled: parsed.syncEnabled,
-                syncUserUuid: parsed.syncUserUuid,
-                syncUserEmail: parsed.syncUserEmail,
-                syncUserNickname: parsed.syncUserNickname,
-                syncUserAvatar: parsed.syncUserAvatar || null,
-              });
-            }
-          }
-        } catch (e) {
-          console.error("Failed to parse settings or pull from cloud on initial load:", e);
-        }
+  const reloadSettings = async () => {
+    let localSettings = settings;
+    try {
+      localSettings = readLocalSettings() || settings;
+    } catch (e) {
+      console.error("Failed to parse settings from local storage:", e);
+    }
+
+    if (localSettings.syncEnabled && localSettings.syncUserUuid) {
+      const remoteSettings = await pullFromCloud(localSettings);
+      if (isValidRemoteSettings(remoteSettings)) {
+        setSettings(mergeRemoteSettings(localSettings, remoteSettings));
+        return;
       }
-    };
-    initSyncFromCloud();
+    }
+
+    setSettings(localSettings);
+  };
+
+  // Pull on load and prefer cloud data when sync credentials exist locally.
+  useEffect(() => {
+    reloadSettings();
   }, []);
 
   // 2. Push on exit / tab inactive / unload
@@ -187,6 +213,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         if (settings.syncEnabled && settings.syncUserUuid) {
           pushToCloud(settings);
         }
+      } else {
+        reloadSettings();
       }
     };
 
@@ -196,12 +224,18 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    const handleFocus = () => {
+      reloadSettings();
+    };
+
     window.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('focus', handleFocus);
 
     return () => {
       window.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('focus', handleFocus);
     };
   }, [settings]);
 
@@ -209,44 +243,16 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [settingsTab, setSettingsTab] = useState<'general' | 'appearance' | 'widgets' | 'apps' | 'backup'>('general');
   const [pendingAddAppCategory, setPendingAddAppCategory] = useState<string | null>(null);
 
-  const reloadSettings = async () => {
-    const saved = localStorage.getItem('dashboard-settings');
-    let currentSettings = settings;
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        currentSettings = { ...defaultSettings, ...parsed };
-      } catch (e) {
-        console.error("Failed to parse settings from local storage:", e);
-      }
-    }
-    
-    // If cloud sync is active, attempt to pull latest from cloud
-    if (currentSettings.syncEnabled && currentSettings.syncUserUuid) {
-      const remoteSettings = await pullFromCloud(currentSettings);
-      if (remoteSettings && Array.isArray(remoteSettings.categories) && Array.isArray(remoteSettings.apps)) {
-        currentSettings = {
-          ...defaultSettings,
-          ...currentSettings,
-          ...remoteSettings,
-          syncApiUrl: currentSettings.syncApiUrl,
-          syncApiKey: currentSettings.syncApiKey,
-          syncEnabled: currentSettings.syncEnabled,
-          syncUserUuid: currentSettings.syncUserUuid,
-          syncUserEmail: currentSettings.syncUserEmail,
-          syncUserNickname: currentSettings.syncUserNickname,
-          syncUserAvatar: currentSettings.syncUserAvatar,
-        };
-      }
-    }
-    setSettings(currentSettings);
-  };
-
-  const updateSettings = (newSettings: Partial<DashboardSettings>) => {
+  const updateSettings = (newSettings: Partial<DashboardSettings>, options: { push?: boolean } = {}) => {
     setSettings((prev) => {
       const updated = { ...prev, ...newSettings };
-      // Push changes eagerly if sync is active and sync has user log in
-      if (updated.syncEnabled && updated.syncUserUuid) {
+      const shouldPush = options.push !== false
+        && prev.syncEnabled
+        && prev.syncUserUuid
+        && updated.syncEnabled
+        && updated.syncUserUuid;
+
+      if (shouldPush) {
         pushToCloud(updated);
       }
       return updated;

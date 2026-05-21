@@ -18,7 +18,10 @@ const dbPath = path.join(dataDir, "database.sqlite");
 
 fs.mkdirSync(dataDir, { recursive: true });
 fs.mkdirSync(avatarsDir, { recursive: true });
-
+app.use("*", (req, _res, next) => {
+  console.log(`[${new Date().toLocaleString()}][${req.method}]${req.originalUrl}`);
+  next();
+})
 app.set("trust proxy", true);
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));

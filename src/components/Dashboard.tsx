@@ -150,7 +150,7 @@ function AddAppTile({ index, onClick }: AddAppTileProps) {
         damping: 20
       }}
       onClick={onClick}
-      className={`flex flex-col items-center justify-center gap-2 lg:gap-3 glass glass-hover rounded-2xl lg:rounded-3xl cursor-pointer group border-dashed ${sizeClasses[settings.gridSize]}`}
+      className={`flex flex-col items-center justify-center gap-2 lg:gap-3 glass glass-hover rounded-2xl lg:rounded-3xl cursor-pointer group border-dashed lg:hidden ${sizeClasses[settings.gridSize]}`}
     >
       <div className="p-1.5 sm:p-2 lg:p-3 rounded-2xl transition-colors duration-300 group-hover:bg-white/20 dark:group-hover:bg-black/20 text-foreground/70">
         <Plus className="w-6 h-6 sm:w-7 sm:h-7 lg:w-12 lg:h-12" strokeWidth={1.8} />
@@ -332,7 +332,11 @@ export function Dashboard() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && searchQuery) {
-                    openUrlInWindow(`https://google.com/search?q=${encodeURIComponent(searchQuery)}`, 'Google Search');
+                    openUrlInWindow(
+                      `https://google.com/search?q=${encodeURIComponent(searchQuery)}`,
+                      'Google Search',
+                      settings.windowFrameStyle
+                    );
                   }
                 }}
               />
@@ -372,12 +376,14 @@ export function Dashboard() {
             {filteredApps.map((app, index) => (
               <AppCard key={app.id} app={app} index={index} />
             ))}
-            <AddAppTile
-              index={filteredApps.length}
-              onClick={() => {
-                setIsAddAppOpen(true);
-              }}
-            />
+            {filteredApps.length > 0 && (
+              <AddAppTile
+                index={filteredApps.length}
+                onClick={() => {
+                  setIsAddAppOpen(true);
+                }}
+              />
+            )}
             {filteredApps.length === 0 && (
               <div className="flex flex-col items-center justify-center p-8 text-center max-w-sm mt-8 border border-dashed border-foreground/15 rounded-3xl bg-foreground/5 backdrop-blur-md">
                 <div className="h-12 w-12 rounded-full bg-foreground/10 flex items-center justify-center text-foreground/75 mb-4 animate-bounce">

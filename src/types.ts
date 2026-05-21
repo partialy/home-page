@@ -2,6 +2,8 @@ export type Theme = 'light' | 'dark' | 'system';
 
 export type BackgroundStyle = 'gradient-1' | 'gradient-2' | 'gradient-3' | 'mesh' | 'solid';
 
+export type WindowFrameStyle = 'mac' | 'win';
+
 export interface AppItem {
   id: string;
   title: string;
@@ -24,6 +26,7 @@ export type DashboardSettings = {
   showSearch: boolean;
   proxyDownloadBaseUrl: string;
   proxyDownloadParamName: string;
+  windowFrameStyle: WindowFrameStyle;
   language: 'en' | 'zh';
   showLunar: boolean;
   showSeconds: boolean;
@@ -46,7 +49,7 @@ export type DashboardSettings = {
 
 export type SettingsContextType = {
   settings: DashboardSettings;
-  updateSettings: (newSettings: Partial<DashboardSettings>) => void;
+  updateSettings: (newSettings: Partial<DashboardSettings>, options?: { push?: boolean }) => void;
   isDarkMode: boolean;
   pushToCloud: (customSettings?: DashboardSettings) => Promise<boolean>;
   pullFromCloud: (customSettings?: DashboardSettings) => Promise<DashboardSettings | null>;

@@ -58,16 +58,18 @@ export class Win {
     const defaultWidth = 720;
     const defaultHeight = 480;
     
-    // Automatically center if x/y aren't provided
+    // Automatically center if x/y aren't provided.
     const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
     const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 768;
-    const defaultX = Math.max(16, (viewportWidth - defaultWidth) / 2 + (Win.activeWindows.length * 20) % 100);
-    const defaultY = Math.max(16, (viewportHeight - defaultHeight) / 2 + (Win.activeWindows.length * 20) % 100);
+    const initialWidth = options.width || defaultWidth;
+    const initialHeight = options.height || defaultHeight;
+    const defaultX = Math.max(16, (viewportWidth - initialWidth) / 2);
+    const defaultY = Math.max(16, (viewportHeight - initialHeight) / 2);
 
     this.options = {
       title: options.title || 'Application',
-      width: options.width || defaultWidth,
-      height: options.height || defaultHeight,
+      width: initialWidth,
+      height: initialHeight,
       x: options.x !== undefined ? options.x : defaultX,
       y: options.y !== undefined ? options.y : defaultY,
       minWidth: options.minWidth || 320,
@@ -828,10 +830,11 @@ function getWindowTitle(url: string, title?: string) {
   }
 }
 
-export function openUrlInWindow(url: string, title?: string) {
+export function openUrlInWindow(url: string, title?: string, theme: 'mac' | 'win' = 'mac') {
   return new Win({
     title: getWindowTitle(url, title),
     url,
+    theme,
     width: Math.min(1100, Math.max(720, window.innerWidth * 0.78)),
     height: Math.min(760, Math.max(480, window.innerHeight * 0.76)),
   }).show();

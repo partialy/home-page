@@ -67,7 +67,7 @@ export function AppCard({ app, index }: AppCardProps) {
       return;
     }
 
-    openUrlInWindow(app.url, app.title);
+    openUrlInWindow(app.url, app.title, settings.windowFrameStyle);
   };
 
   const clearLongPressTimer = () => {
@@ -227,7 +227,7 @@ export function AppCard({ app, index }: AppCardProps) {
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  openUrlInWindow(app.url, app.title);
+                  openUrlInWindow(app.url, app.title, settings.windowFrameStyle);
                   setShowMenu(false);
                 }}
                 className="flex items-center gap-2.5 px-3 py-2 text-foreground/80 hover:text-foreground hover:bg-foreground/10 rounded-xl text-left font-medium transition-colors cursor-pointer"
@@ -239,7 +239,7 @@ export function AppCard({ app, index }: AppCardProps) {
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  openUrlInWindow(app.url, app.title);
+                  openUrlInWindow(app.url, app.title, settings.windowFrameStyle);
                   setShowMenu(false);
                 }}
                 className="flex items-center gap-2.5 px-3 py-2 text-foreground/80 hover:text-foreground hover:bg-foreground/10 rounded-xl text-left font-medium transition-colors cursor-pointer"
