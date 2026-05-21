@@ -29,7 +29,7 @@ function DownloadAcceleratorButton() {
 
     setError('');
     setIsOpen(false);
-    openUrlInWindow(`https://proxy-d.partialy.cn?url=${encodeURIComponent(trimmedUrl)}`, '加速下载');
+    window.open(`https://proxy-d.partialy.cn?url=${encodeURIComponent(trimmedUrl)}`, '_blank', 'noopener,noreferrer');
   };
 
   return (

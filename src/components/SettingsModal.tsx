@@ -850,19 +850,6 @@ export function SettingsModal() {
                     </Button>
                   </div>
                 </div>
-
-                {/* Account Sync redirection notice */}
-                <div className="p-5 rounded-2xl bg-foreground/5 border border-foreground/5 text-center space-y-2">
-                  <Icons.User className="w-8 h-8 text-indigo-500 mx-auto" />
-                  <h4 className="text-xs font-bold text-foreground">
-                    {settings.language === 'zh' ? '云端同步账户管理已移置' : 'Cloud Sync Moved'}
-                  </h4>
-                  <p className="text-[11px] text-foreground/50 leading-relaxed font-sans max-w-sm mx-auto">
-                    {settings.language === 'zh' 
-                      ? '书签云同步账户登录与注册已统一整合至主页顶部右上角（调色盘按钮左侧）的专属头像按钮。'
-                      : 'Sync registration and logging management is now centralized under the dedicated profile button at the top-right of your screen.'}
-                  </p>
-                </div>
               </div>
             )}
 
