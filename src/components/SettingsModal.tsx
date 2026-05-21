@@ -21,7 +21,9 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AppItem, Category } from '../types';
 
-type TabType = 'general' | 'appearance' | 'widgets' | 'apps' | 'backup';
+type TabType = 'general' | 'appearance' | 'widgets' | 'apps' | 'backup' | 'data';
+type BackgroundTarget = 'desktop' | 'mobile';
+type DataAction = 'local' | 'cloud' | 'all';
 
 const BUILT_IN_ICONS = [
   'Github', 'Twitter', 'Youtube', 'Facebook', 'Instagram', 'Linkedin', 'Mail', 'Globe', 'Code', 'Terminal', 
@@ -35,6 +37,7 @@ export function SettingsModal() {
   const { 
     settings, 
     updateSettings, 
+    resetLocalSettings,
     pushToCloud, 
     pullFromCloud,
     isSettingsOpen,
@@ -49,10 +52,15 @@ export function SettingsModal() {
   const [isAppFormOpen, setIsAppFormOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Partial<Category> | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ type: 'app' | 'category', id: string } | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const desktopBackgroundInputRef = useRef<HTMLInputElement>(null);
+  const mobileBackgroundInputRef = useRef<HTMLInputElement>(null);
   const configFileInputRef = useRef<HTMLInputElement>(null);
   const [importStatus, setImportStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [backgroundUploadStatus, setBackgroundUploadStatus] = useState<{ type: 'success' | 'error' | 'loading'; message: string } | null>(null);
+  const [confirmDataAction, setConfirmDataAction] = useState<DataAction | null>(null);
+  const [dataActionStatus, setDataActionStatus] = useState<{ type: 'success' | 'error' | 'loading'; message: string } | null>(null);
   const t = translations[settings.language];
+  const isLoggedIn = Boolean(settings.syncUserUuid);
 
   // Cloud Sync state variables
   const [syncEmail, setSyncEmail] = useState('');
@@ -233,6 +241,7 @@ export function SettingsModal() {
     { id: 'widgets', label: t.widgets, icon: LayoutGrid },
     { id: 'apps', label: t.appsAndCategories, icon: Smartphone },
     { id: 'backup', label: t.backupSync, icon: Cloud },
+    { id: 'data', label: settings.language === 'zh' ? '数据管理' : 'Data', icon: Database },
   ] as const;
 
   const handleAddCategory = () => {
@@ -340,6 +349,150 @@ export function SettingsModal() {
     };
     reader.readAsText(file);
     e.target.value = '';
+  };
+
+  const uploadBackgroundImage = async (file: File, target: BackgroundTarget) => {
+    if (!settings.syncUserUuid) {
+      setBackgroundUploadStatus({
+        type: 'error',
+        message: settings.language === 'zh' ? '请先登录后再上传背景图片。' : 'Please sign in before uploading background images.',
+      });
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setBackgroundUploadStatus({
+        type: 'error',
+        message: settings.language === 'zh' ? '背景图片不能超过 5MB。' : 'Background image must be less than 5MB.',
+      });
+      return;
+    }
+
+    setBackgroundUploadStatus({
+      type: 'loading',
+      message: settings.language === 'zh' ? '正在上传背景图片...' : 'Uploading background image...',
+    });
+
+    try {
+      const apiBase = settings.syncApiUrl.trim() || window.location.origin;
+      const endpoint = `${apiBase.replace(/\/+$/, '')}/api/upload/background`;
+      const headers: Record<string, string> = {
+        'X-User-UUID': settings.syncUserUuid,
+      };
+      if (settings.syncApiKey) headers['X-API-Key'] = settings.syncApiKey;
+
+      const formData = new FormData();
+      formData.append('background', file);
+      const res = await fetch(endpoint, { method: 'POST', headers, body: formData });
+      const data = await res.json();
+
+      if (res.ok && data.success && data.url) {
+        updateSettings({
+          background: 'image',
+          ...(target === 'desktop'
+            ? { backgroundImageDesktopUrl: data.url }
+            : { backgroundImageMobileUrl: data.url }),
+        });
+        setBackgroundUploadStatus({
+          type: 'success',
+          message: target === 'desktop'
+            ? (settings.language === 'zh' ? 'PC 背景图片已上传。' : 'Desktop background uploaded.')
+            : (settings.language === 'zh' ? '手机背景图片已上传。' : 'Mobile background uploaded.'),
+        });
+        setTimeout(() => setBackgroundUploadStatus(null), 3000);
+      } else {
+        setBackgroundUploadStatus({
+          type: 'error',
+          message: data.error || (settings.language === 'zh' ? '上传失败，请重试。' : 'Upload failed, please retry.'),
+        });
+      }
+    } catch (err: any) {
+      setBackgroundUploadStatus({
+        type: 'error',
+        message: settings.language === 'zh' ? `网络错误: ${err.message}` : `Network error: ${err.message}`,
+      });
+    }
+  };
+
+  const handleBackgroundImageUpload = (e: React.ChangeEvent<HTMLInputElement>, target: BackgroundTarget) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setBackgroundUploadStatus({
+        type: 'error',
+        message: settings.language === 'zh' ? '请选择图片文件。' : 'Please select an image file.',
+      });
+      e.target.value = '';
+      return;
+    }
+
+    uploadBackgroundImage(file, target);
+    e.target.value = '';
+  };
+
+  const clearLoginState = () => {
+    updateSettings({
+      syncEnabled: false,
+      syncUserUuid: null,
+      syncUserEmail: null,
+      syncUserNickname: null,
+      syncUserAvatar: null,
+    }, { push: false });
+  };
+
+  const deleteCloudData = async () => {
+    if (!settings.syncUserUuid) {
+      throw new Error(settings.language === 'zh' ? '请先登录后再删除云端数据。' : 'Please sign in before deleting cloud data.');
+    }
+
+    const apiBase = settings.syncApiUrl.trim() || window.location.origin;
+    const url = `${apiBase.replace(/\/+$/, '')}/api/sync/cloud?uuid=${encodeURIComponent(settings.syncUserUuid)}`;
+    const headers: Record<string, string> = {
+      'X-User-UUID': settings.syncUserUuid,
+    };
+    if (settings.syncApiKey) headers['X-API-Key'] = settings.syncApiKey;
+
+    const res = await fetch(url, { method: 'DELETE', headers });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || (settings.language === 'zh' ? '删除云端数据失败。' : 'Failed to delete cloud data.'));
+    }
+  };
+
+  const runDataAction = async (action: DataAction) => {
+    setDataActionStatus({
+      type: 'loading',
+      message: settings.language === 'zh' ? '正在处理数据...' : 'Processing data...',
+    });
+
+    try {
+      if (action === 'local') {
+        resetLocalSettings();
+      }
+
+      if (action === 'cloud') {
+        await deleteCloudData();
+        clearLoginState();
+      }
+
+      if (action === 'all') {
+        await deleteCloudData();
+        resetLocalSettings();
+      }
+
+      setConfirmDataAction(null);
+      setDataActionStatus({
+        type: 'success',
+        message: settings.language === 'zh' ? '数据操作已完成。' : 'Data action completed.',
+      });
+      setTimeout(() => setDataActionStatus(null), 4000);
+    } catch (err) {
+      setDataActionStatus({
+        type: 'error',
+        message: err instanceof Error ? err.message : (settings.language === 'zh' ? '数据操作失败。' : 'Data action failed.'),
+      });
+    }
   };
 
   return (
@@ -527,7 +680,8 @@ export function SettingsModal() {
                     <ImageIcon className="w-4 h-4" /> {t.background}
                   </Label>
                   <div className="grid grid-cols-2 gap-2">
-                    {(['gradient-1', 'gradient-2', 'gradient-3', 'mesh', 'solid'] as const).map((bg) => {
+                    {(['gradient-1', 'gradient-2', 'gradient-3', 'mesh', 'solid', 'image'] as const).map((bg) => {
+                      const imagePreviewUrl = settings.backgroundImageDesktopUrl || settings.backgroundImageMobileUrl;
                       const getPreviewClass = (style: string) => {
                         switch (style) {
                           case 'gradient-1': return 'bg-gradient-to-br from-blue-400 via-purple-400 to-pink-400';
@@ -535,6 +689,7 @@ export function SettingsModal() {
                           case 'gradient-3': return 'bg-gradient-to-bl from-orange-400 via-rose-400 to-purple-400';
                           case 'mesh': return 'bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-indigo-400 via-slate-400 to-cyan-400';
                           case 'solid': return 'bg-foreground/20';
+                          case 'image': return imagePreviewUrl ? '' : 'bg-foreground/10';
                           default: return 'bg-foreground/10';
                         }
                       };
@@ -547,18 +702,103 @@ export function SettingsModal() {
                             "text-xs capitalize h-auto py-2.5 flex flex-col gap-2 items-center justify-center cursor-pointer",
                             settings.background !== bg ? 'bg-background/40 hover:bg-background/60' : ''
                           )}
-                          onClick={() => updateSettings({ background: bg })}
+                          onClick={() => {
+                            if (bg === 'image' && !imagePreviewUrl) {
+                              setBackgroundUploadStatus({
+                                type: 'error',
+                                message: settings.language === 'zh' ? '请先上传 PC 或手机背景图片。' : 'Upload a desktop or mobile background image first.',
+                              });
+                              return;
+                            }
+                            updateSettings({ background: bg });
+                          }}
                         >
-                          <div className={cn("w-12 h-3 rounded-full shadow-inner", getPreviewClass(bg))} />
+                          <div
+                            className={cn("w-12 h-3 rounded-full shadow-inner bg-cover bg-center", getPreviewClass(bg))}
+                            style={bg === 'image' && imagePreviewUrl ? { backgroundImage: `url(${imagePreviewUrl})` } : undefined}
+                          />
                           <div className="flex flex-col items-center">
                             <span>
-                              {bg.includes('gradient') ? t.gradient : t[bg as keyof typeof t] || bg}
+                              {bg.includes('gradient') ? t.gradient : bg === 'image' ? (settings.language === 'zh' ? '图片' : 'Image') : t[bg as keyof typeof t] || bg}
                               {bg.includes('gradient') && ` ${bg.split('-')[1]}`}
                             </span>
                           </div>
                         </Button>
                       );
                     })}
+                  </div>
+                  <div className="space-y-3 rounded-xl bg-foreground/5 p-3">
+                    {!isLoggedIn && (
+                      <div className="flex items-center gap-2 rounded-lg border border-foreground/10 bg-background/40 px-3 py-2 text-[11px] text-foreground/55">
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>{settings.language === 'zh' ? '登录后才可以上传背景图片。' : 'Sign in to upload background images.'}</span>
+                      </div>
+                    )}
+                    {backgroundUploadStatus && (
+                      <div className={cn(
+                        "flex items-center gap-2 rounded-lg border px-3 py-2 text-[11px]",
+                        backgroundUploadStatus.type === 'success' && "border-emerald-500/20 bg-emerald-500/10 text-emerald-500",
+                        backgroundUploadStatus.type === 'error' && "border-destructive/20 bg-destructive/10 text-destructive",
+                        backgroundUploadStatus.type === 'loading' && "border-foreground/10 bg-background/40 text-foreground/65"
+                      )}>
+                        {backgroundUploadStatus.type === 'loading' ? <Icons.Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImageIcon className="w-3.5 h-3.5" />}
+                        <span>{backgroundUploadStatus.message}</span>
+                      </div>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!isLoggedIn || backgroundUploadStatus?.type === 'loading'}
+                      onClick={() => desktopBackgroundInputRef.current?.click()}
+                      className="gap-2 text-xs bg-background/40 hover:bg-background/60 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      {settings.language === 'zh' ? '上传背景图片' : 'Upload background image'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!isLoggedIn || backgroundUploadStatus?.type === 'loading'}
+                      onClick={() => mobileBackgroundInputRef.current?.click()}
+                      className="gap-2 text-xs bg-background/40 hover:bg-background/60 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      {settings.language === 'zh' ? '上传手机背景' : 'Upload mobile'}
+                    </Button>
+                    {settings.backgroundImageDesktopUrl && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => updateSettings({ backgroundImageDesktopUrl: '', background: settings.backgroundImageMobileUrl ? settings.background : 'mesh' })}
+                        className="text-xs bg-background/40 hover:bg-background/60 cursor-pointer"
+                      >
+                        {settings.language === 'zh' ? '清除图片' : 'Clear image'}
+                      </Button>
+                    )}
+                    {settings.backgroundImageMobileUrl && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => updateSettings({ backgroundImageMobileUrl: '', background: settings.backgroundImageDesktopUrl ? settings.background : 'mesh' })}
+                        className="text-xs bg-background/40 hover:bg-background/60 cursor-pointer"
+                      >
+                        {settings.language === 'zh' ? '清除手机背景' : 'Clear mobile'}
+                      </Button>
+                    )}
+                    <input
+                      ref={desktopBackgroundInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleBackgroundImageUpload(e, 'desktop')}
+                    />
+                    <input
+                      ref={mobileBackgroundInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleBackgroundImageUpload(e, 'mobile')}
+                    />
                   </div>
                 </div>
 
@@ -998,6 +1238,74 @@ export function SettingsModal() {
               </div>
             )}
 
+            {activeTab === 'data' && (
+              <div className="space-y-6">
+                <div className="space-y-4 p-5 rounded-2xl bg-foreground/5 border border-foreground/5">
+                  <div className="flex items-center gap-2.5">
+                    <Database className="w-5 h-5 text-primary" />
+                    <h3 className="text-sm font-bold text-foreground">
+                      {settings.language === 'zh' ? '数据管理' : 'Data Management'}
+                    </h3>
+                  </div>
+                  <p className="text-xs text-foreground/60 leading-relaxed">
+                    {settings.language === 'zh'
+                      ? '本地数据只影响当前浏览器；云端数据会删除服务器上的同步配置和配置引用的上传图片。'
+                      : 'Local data only affects this browser. Cloud deletion removes server sync data and uploaded images referenced by that configuration.'}
+                  </p>
+
+                  {dataActionStatus && (
+                    <div className={cn(
+                      "p-3 rounded-xl text-xs flex items-center gap-2 border",
+                      dataActionStatus.type === 'success' && "bg-emerald-500/10 text-emerald-500 border-emerald-500/20",
+                      dataActionStatus.type === 'error' && "bg-destructive/10 text-destructive border-destructive/20",
+                      dataActionStatus.type === 'loading' && "bg-foreground/5 text-foreground/70 border-foreground/10"
+                    )}>
+                      {dataActionStatus.type === 'loading' ? <Icons.Loader2 className="w-4 h-4 animate-spin" /> : <AlertTriangle className="w-4 h-4" />}
+                      <span>{dataActionStatus.message}</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setConfirmDataAction('local')}
+                      className="h-auto min-h-16 flex-col gap-1 text-xs bg-background/40 hover:bg-background/60 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>{settings.language === 'zh' ? '删除本地数据' : 'Delete local data'}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!isLoggedIn}
+                      onClick={() => setConfirmDataAction('cloud')}
+                      className="h-auto min-h-16 flex-col gap-1 text-xs bg-background/40 hover:bg-background/60 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <Cloud className="w-4 h-4" />
+                      <span>{settings.language === 'zh' ? '删除云端数据' : 'Delete cloud data'}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      disabled={!isLoggedIn}
+                      onClick={() => setConfirmDataAction('all')}
+                      className="h-auto min-h-16 flex-col gap-1 text-xs cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <AlertTriangle className="w-4 h-4" />
+                      <span>{settings.language === 'zh' ? '删除所有数据' : 'Delete all data'}</span>
+                    </Button>
+                  </div>
+
+                  {!isLoggedIn && (
+                    <p className="text-[11px] text-foreground/45">
+                      {settings.language === 'zh' ? '登录后才可以删除云端数据。' : 'Sign in to delete cloud data.'}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
           </div>
         </div>
 
@@ -1045,6 +1353,63 @@ export function SettingsModal() {
                     }}
                   >
                     {t.confirm}
+                  </Button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {confirmDataAction && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 z-[100] bg-background/80 backdrop-blur-md flex items-center justify-center p-6"
+            >
+              <motion.div
+                initial={{ scale: 0.9, opacity: 0, y: 20 }}
+                animate={{ scale: 1, opacity: 1, y: 0 }}
+                exit={{ scale: 0.9, opacity: 0, y: 20 }}
+                className="max-w-sm w-full glass-panel p-6 flex flex-col items-center text-center gap-4 shadow-2xl"
+              >
+                <div className="w-12 h-12 rounded-full bg-destructive/10 flex items-center justify-center">
+                  <AlertTriangle className="w-6 h-6 text-destructive" />
+                </div>
+                <div className="space-y-2">
+                  <h3 className="text-sm font-bold">
+                    {settings.language === 'zh' ? '确认数据操作' : 'Confirm data action'}
+                  </h3>
+                  <p className="text-xs text-foreground/60 leading-relaxed">
+                    {confirmDataAction === 'local' && (settings.language === 'zh'
+                      ? '将退出登录并清理当前浏览器的本地配置，不影响云端数据。'
+                      : 'This signs out and clears local configuration in this browser only. Cloud data is not affected.')}
+                    {confirmDataAction === 'cloud' && (settings.language === 'zh'
+                      ? '将删除云端同步配置和该配置引用的上传图片，本地配置会保留，但同步会关闭并退出登录。'
+                      : 'This deletes cloud sync data and referenced uploaded images. Local settings remain, but sync is disabled and you are signed out.')}
+                    {confirmDataAction === 'all' && (settings.language === 'zh'
+                      ? '将删除云端同步配置、配置引用的上传图片，并清理当前浏览器本地配置。'
+                      : 'This deletes cloud sync data, referenced uploaded images, and local configuration in this browser.')}
+                  </p>
+                </div>
+                <div className="flex gap-2 w-full">
+                  <Button
+                    variant="outline"
+                    className="flex-1 cursor-pointer"
+                    onClick={() => setConfirmDataAction(null)}
+                  >
+                    {t.cancel}
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    className="flex-1 cursor-pointer"
+                    disabled={dataActionStatus?.type === 'loading'}
+                    onClick={() => runDataAction(confirmDataAction)}
+                  >
+                    {dataActionStatus?.type === 'loading'
+                      ? (settings.language === 'zh' ? '处理中...' : 'Processing...')
+                      : t.confirm}
                   </Button>
                 </div>
               </motion.div>

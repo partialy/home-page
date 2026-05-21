@@ -1,6 +1,6 @@
 export type Theme = 'light' | 'dark' | 'system';
 
-export type BackgroundStyle = 'gradient-1' | 'gradient-2' | 'gradient-3' | 'mesh' | 'solid';
+export type BackgroundStyle = 'gradient-1' | 'gradient-2' | 'gradient-3' | 'mesh' | 'solid' | 'image';
 
 export type WindowFrameStyle = 'mac' | 'win';
 
@@ -23,6 +23,8 @@ export interface Category {
 export type DashboardSettings = {
   theme: Theme;
   background: BackgroundStyle;
+  backgroundImageDesktopUrl: string;
+  backgroundImageMobileUrl: string;
   gridSize: 'small' | 'medium' | 'large';
   showClock: boolean;
   showSearch: boolean;
@@ -54,13 +56,14 @@ export type DashboardSettings = {
 export type SettingsContextType = {
   settings: DashboardSettings;
   updateSettings: (newSettings: Partial<DashboardSettings>, options?: { push?: boolean }) => void;
+  resetLocalSettings: () => void;
   isDarkMode: boolean;
   pushToCloud: (customSettings?: DashboardSettings) => Promise<boolean>;
   pullFromCloud: (customSettings?: DashboardSettings) => Promise<DashboardSettings | null>;
   isSettingsOpen: boolean;
   setIsSettingsOpen: (open: boolean) => void;
-  settingsTab: 'general' | 'appearance' | 'widgets' | 'apps' | 'backup';
-  setSettingsTab: (tab: 'general' | 'appearance' | 'widgets' | 'apps' | 'backup') => void;
+  settingsTab: 'general' | 'appearance' | 'widgets' | 'apps' | 'backup' | 'data';
+  setSettingsTab: (tab: 'general' | 'appearance' | 'widgets' | 'apps' | 'backup' | 'data') => void;
   pendingAddAppCategory: string | null;
   setPendingAddAppCategory: (categoryId: string | null) => void;
   reloadSettings: () => Promise<void>;

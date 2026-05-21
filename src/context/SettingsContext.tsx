@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { DashboardSettings, SettingsContextType } from '../types';
 
-const defaultSettings: DashboardSettings = {
+export const defaultSettings: DashboardSettings = {
   theme: 'system',
   background: 'mesh',
+  backgroundImageDesktopUrl: '',
+  backgroundImageMobileUrl: '',
   gridSize: 'medium',
   showClock: true,
   showSearch: true,
@@ -44,7 +46,15 @@ const defaultSettings: DashboardSettings = {
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
 
 function normalizeSettings(saved?: Partial<DashboardSettings> | null): DashboardSettings {
-  return saved ? { ...defaultSettings, ...saved } : defaultSettings;
+  if (!saved) return defaultSettings;
+
+  const legacyBackgroundImageUrl = (saved as Partial<DashboardSettings> & { backgroundImageUrl?: string }).backgroundImageUrl;
+  return {
+    ...defaultSettings,
+    ...saved,
+    backgroundImageDesktopUrl: saved.backgroundImageDesktopUrl || legacyBackgroundImageUrl || '',
+    backgroundImageMobileUrl: saved.backgroundImageMobileUrl || '',
+  };
 }
 
 function readLocalSettings() {
@@ -242,7 +252,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   }, [settings]);
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'general' | 'appearance' | 'widgets' | 'apps' | 'backup'>('general');
+  const [settingsTab, setSettingsTab] = useState<'general' | 'appearance' | 'widgets' | 'apps' | 'backup' | 'data'>('general');
   const [pendingAddAppCategory, setPendingAddAppCategory] = useState<string | null>(null);
 
   const updateSettings = (newSettings: Partial<DashboardSettings>, options: { push?: boolean } = {}) => {
@@ -261,10 +271,16 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const resetLocalSettings = () => {
+    localStorage.removeItem('dashboard-settings');
+    setSettings(defaultSettings);
+  };
+
   return (
     <SettingsContext.Provider value={{ 
       settings, 
       updateSettings, 
+      resetLocalSettings,
       isDarkMode, 
       pushToCloud, 
       pullFromCloud,

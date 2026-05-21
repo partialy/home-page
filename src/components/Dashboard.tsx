@@ -204,6 +204,7 @@ export function Dashboard() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isAddAppOpen, setIsAddAppOpen] = useState(false);
   const [draggingAppId, setDraggingAppId] = useState<string | null>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState(() => window.matchMedia('(max-width: 1023px)').matches);
   
   const lastDefaultRef = useRef(settings.defaultCategoryId);
 
@@ -226,6 +227,17 @@ export function Dashboard() {
       window.removeEventListener('click', handleCloseMenu);
       window.removeEventListener('keydown', handleKeyDown);
     };
+  }, []);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(max-width: 1023px)');
+    const handleChange = (e: MediaQueryListEvent) => {
+      setIsMobileViewport(e.matches);
+    };
+
+    setIsMobileViewport(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
   }, []);
 
   const openContextMenu = (clientX: number, clientY: number) => {
@@ -290,8 +302,16 @@ export function Dashboard() {
     );
   };
 
+  const imageBackgroundUrl = isMobileViewport
+    ? settings.backgroundImageMobileUrl
+    : settings.backgroundImageDesktopUrl;
+
+  const activeBackground = settings.background === 'image' && !imageBackgroundUrl
+    ? 'mesh'
+    : settings.background;
+
   const getBackgroundClass = () => {
-    switch (settings.background) {
+    switch (activeBackground) {
       case 'gradient-1':
         return isDarkMode 
           ? 'bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900' 
@@ -310,13 +330,30 @@ export function Dashboard() {
           : 'bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-indigo-100 via-white to-cyan-100';
       case 'solid':
         return 'bg-background';
+      case 'image':
+        return 'bg-background';
       default:
         return 'bg-background';
     }
   };
 
+  const backgroundStyle: React.CSSProperties = settings.background === 'image' && imageBackgroundUrl
+    ? {
+        backgroundImage: `url(${imageBackgroundUrl})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundRepeat: 'no-repeat',
+      }
+    : {};
+
   return (
-    <div className={`h-screen w-full flex flex-col items-center justify-between p-3 sm:p-5 lg:p-8 transition-colors duration-700 overflow-hidden ${getBackgroundClass()}`}>
+    <div
+      className={`h-screen w-full flex flex-col items-center justify-between p-3 sm:p-5 lg:p-8 transition-colors duration-700 overflow-hidden ${getBackgroundClass()}`}
+      style={backgroundStyle}
+    >
+      {settings.background === 'image' && imageBackgroundUrl && (
+        <div className="fixed inset-0 bg-background/20 dark:bg-background/35 pointer-events-none" />
+      )}
       
       <Sidebar activeCategoryId={activeCategoryId} onSelectCategory={setActiveCategoryId} />
 
@@ -342,7 +379,7 @@ export function Dashboard() {
       </div>
 
       {/* Decorative background elements for mesh style */}
-      {settings.background === 'mesh' && (
+      {activeBackground === 'mesh' && (
         <div className="fixed inset-0 overflow-hidden pointer-events-none">
           <div className="absolute -top-[40%] -left-[20%] w-[70%] h-[70%] rounded-full bg-purple-400/20 dark:bg-purple-900/20 blur-[120px] mix-blend-multiply dark:mix-blend-screen" />
           <div className="absolute top-[20%] -right-[20%] w-[60%] h-[60%] rounded-full bg-cyan-400/20 dark:bg-cyan-900/20 blur-[120px] mix-blend-multiply dark:mix-blend-screen" />

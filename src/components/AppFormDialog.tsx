@@ -44,6 +44,7 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
   const [uploadError, setUploadError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const isLoggedIn = Boolean(settings.syncUserUuid);
 
   // Initialize form state when opened or when appToEdit changes
   useEffect(() => {
@@ -71,6 +72,12 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if (!settings.syncUserUuid) {
+      setUploadError(settings.language === 'zh' ? '请先登录后再上传图片。' : 'Please sign in before uploading images.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
     if (file.size > 2 * 1024 * 1024) {
       setUploadError(settings.language === 'zh' ? '图片大小不能超过 2MB。' : 'Image size must be less than 2MB.');
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -82,7 +89,9 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
     try {
       const apiBase = settings.syncApiUrl.trim() || window.location.origin;
       const endpoint = `${apiBase.replace(/\/+$/, '')}/api/upload/icon`;
-      const headers: Record<string, string> = {};
+      const headers: Record<string, string> = {
+        'X-User-UUID': settings.syncUserUuid,
+      };
       if (settings.syncApiKey) headers['X-API-Key'] = settings.syncApiKey;
 
       const formData = new FormData();
@@ -201,8 +210,14 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
                 size="xs" 
                 type="button"
                 variant={iconType === 'upload' ? 'default' : 'outline'}
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploading}
+                onClick={() => {
+                  if (!isLoggedIn) {
+                    setUploadError(settings.language === 'zh' ? '请先登录后再上传图片。' : 'Please sign in before uploading images.');
+                    return;
+                  }
+                  fileInputRef.current?.click();
+                }}
+                disabled={uploading || !isLoggedIn}
                 className={cn("text-[10px] h-7 gap-1.5 cursor-pointer rounded-lg", iconType !== 'upload' && "bg-foreground/5 text-foreground/70")}
               >
                 {uploading ? <Icons.Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Icons.Upload className="w-3.5 h-3.5" />} {t.uploadImage}
@@ -253,9 +268,14 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
             </div>
           )}
 
-          {(uploading || uploadError || (iconType === 'upload' && iconValue)) && (
+          {(!isLoggedIn || uploading || uploadError || (iconType === 'upload' && iconValue)) && (
             <div className="space-y-2 flex flex-col items-center justify-center p-3 rounded-xl bg-foreground/5 border border-foreground/5">
-              {uploading ? (
+              {!isLoggedIn ? (
+                <span className="text-[10px] text-foreground/55 flex items-center gap-1.5 text-center">
+                  <Icons.Lock className="w-3.5 h-3.5 shrink-0" />
+                  {settings.language === 'zh' ? '登录后才可以上传图片。' : 'Sign in to upload images.'}
+                </span>
+              ) : uploading ? (
                 <span className="text-[10px] text-foreground/45 flex items-center gap-1.5">
                   <Icons.Loader2 className="w-3.5 h-3.5 animate-spin" />
                   {settings.language === 'zh' ? '上传中...' : 'Uploading...'}

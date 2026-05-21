@@ -15,11 +15,13 @@ const dataDir = path.join(process.cwd(), "data");
 const uploadsDir = path.join(process.cwd(), "uploads");
 const avatarsDir = path.join(uploadsDir, "avatars");
 const iconsDir = path.join(uploadsDir, "icons");
+const backgroundsDir = path.join(uploadsDir, "backgrounds");
 const dbPath = path.join(dataDir, "database.sqlite");
 
 fs.mkdirSync(dataDir, { recursive: true });
 fs.mkdirSync(avatarsDir, { recursive: true });
 fs.mkdirSync(iconsDir, { recursive: true });
+fs.mkdirSync(backgroundsDir, { recursive: true });
 app.use("*", (req, _res, next) => {
   console.log(`[${new Date().toLocaleString()}][${req.method}]${req.originalUrl}`);
   next();
@@ -101,6 +103,10 @@ function buildIconLink(req: express.Request, file: Express.Multer.File) {
   return `${normalizeBaseUrl(req)}/uploads/icons/${file.filename}`;
 }
 
+function buildBackgroundLink(req: express.Request, file: Express.Multer.File) {
+  return `${normalizeBaseUrl(req)}/uploads/backgrounds/${file.filename}`;
+}
+
 function cleanupUploadedFile(file?: Express.Multer.File) {
   if (!file) return;
   fs.unlink(file.path, (err) => {
@@ -165,6 +171,28 @@ const iconUpload = multer({
   },
 }).single("icon");
 
+const backgroundStorage = multer.diskStorage({
+  destination: (_req, _file, callback) => {
+    callback(null, backgroundsDir);
+  },
+  filename: (_req, file, callback) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    callback(null, `${generateUUID()}${ext || ".png"}`);
+  },
+});
+
+const backgroundUpload = multer({
+  storage: backgroundStorage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, callback) => {
+    if (file.mimetype.startsWith("image/")) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error("Only image uploads are allowed"));
+  },
+}).single("background");
+
 function uploadIconMiddleware(req: express.Request, res: express.Response, next: express.NextFunction) {
   iconUpload(req, res, (err) => {
     if (!err) {
@@ -174,6 +202,19 @@ function uploadIconMiddleware(req: express.Request, res: express.Response, next:
     const message = err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE"
       ? "Icon image must be less than 2MB"
       : err.message || "Icon upload failed";
+    res.status(400).json({ error: message });
+  });
+}
+
+function uploadBackgroundMiddleware(req: express.Request, res: express.Response, next: express.NextFunction) {
+  backgroundUpload(req, res, (err) => {
+    if (!err) {
+      next();
+      return;
+    }
+    const message = err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE"
+      ? "Background image must be less than 5MB"
+      : err.message || "Background upload failed";
     res.status(400).json({ error: message });
   });
 }
@@ -192,15 +233,99 @@ function authKeyMiddleware(req: express.Request, res: express.Response, next: ex
   return res.status(401).json({ error: "Unauthorized: Invalid or missing API Key (X-API-Key)" });
 }
 
+async function requireUserUuidMiddleware(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const rawUuid = req.headers["x-user-uuid"] || req.query.uuid || req.body?.uuid;
+  const uuid = Array.isArray(rawUuid) ? rawUuid[0] : rawUuid?.toString();
+  if (!uuid) {
+    cleanupUploadedFile(req.file);
+    return res.status(401).json({ error: "Login is required for uploads" });
+  }
+
+  try {
+    const user = await dbGet<Pick<UserRow, "uuid">>("SELECT uuid FROM users WHERE uuid = ?", [uuid]);
+    if (!user) {
+      cleanupUploadedFile(req.file);
+      return res.status(401).json({ error: "Invalid user session" });
+    }
+    return next();
+  } catch (err) {
+    cleanupUploadedFile(req.file);
+    console.error("Failed to validate user session:", err);
+    return res.status(500).json({ error: "Database error" });
+  }
+}
+
+function collectUploadUrls(value: unknown, urls = new Set<string>()) {
+  if (typeof value === "string") {
+    if (value.includes("/uploads/icons/") || value.includes("/uploads/backgrounds/")) {
+      urls.add(value);
+    }
+    return urls;
+  }
+
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectUploadUrls(item, urls));
+    return urls;
+  }
+
+  if (value && typeof value === "object") {
+    Object.values(value).forEach((item) => collectUploadUrls(item, urls));
+  }
+
+  return urls;
+}
+
+function uploadUrlToLocalPath(fileUrl: string) {
+  try {
+    const parsedUrl = fileUrl.startsWith("http")
+      ? new URL(fileUrl)
+      : new URL(fileUrl, "http://local");
+    const decodedPath = decodeURIComponent(parsedUrl.pathname);
+    if (!decodedPath.startsWith("/uploads/icons/") && !decodedPath.startsWith("/uploads/backgrounds/")) {
+      return null;
+    }
+
+    const relativePath = decodedPath.replace(/^\/uploads\//, "");
+    const localPath = path.resolve(uploadsDir, relativePath);
+    const uploadsRoot = path.resolve(uploadsDir);
+    if (!localPath.startsWith(uploadsRoot + path.sep)) {
+      return null;
+    }
+    return localPath;
+  } catch {
+    return null;
+  }
+}
+
+function cleanupReferencedUploadFiles(payload: unknown) {
+  const urls = collectUploadUrls(payload);
+  urls.forEach((url) => {
+    const localPath = uploadUrlToLocalPath(url);
+    if (!localPath) return;
+    fs.unlink(localPath, (err) => {
+      if (err && err.code !== "ENOENT") {
+        console.error("Failed to remove referenced upload file:", err);
+      }
+    });
+  });
+}
+
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
-app.post("/api/upload/icon", authKeyMiddleware, uploadIconMiddleware, (req, res) => {
+app.post("/api/upload/icon", authKeyMiddleware, uploadIconMiddleware, requireUserUuidMiddleware, (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: "No icon file uploaded" });
   }
   return res.json({ success: true, url: buildIconLink(req, req.file) });
+});
+
+app.post("/api/upload/background", authKeyMiddleware, uploadBackgroundMiddleware, requireUserUuidMiddleware, (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: "No background file uploaded" });
+  }
+  return res.json({ success: true, url: buildBackgroundLink(req, req.file) });
 });
 
 app.post("/api/auth/register", authKeyMiddleware, uploadAvatarMiddleware, async (req, res) => {
@@ -312,6 +437,31 @@ app.get("/api/sync/pull", authKeyMiddleware, async (req, res) => {
   } catch (err) {
     console.error("Failed to pull sync payload:", err);
     return res.status(500).json({ error: "Database error" });
+  }
+});
+
+app.delete("/api/sync/cloud", authKeyMiddleware, requireUserUuidMiddleware, async (req, res) => {
+  const rawUuid = req.headers["x-user-uuid"] || req.query.uuid || req.body?.uuid;
+  const uuid = Array.isArray(rawUuid) ? rawUuid[0] : rawUuid?.toString();
+  if (!uuid) {
+    return res.status(400).json({ error: "User UUID is required" });
+  }
+
+  try {
+    const row = await dbGet<SyncRow>("SELECT payload FROM sync_data WHERE uuid = ?", [uuid]);
+    if (row) {
+      try {
+        cleanupReferencedUploadFiles(JSON.parse(row.payload));
+      } catch {
+        cleanupReferencedUploadFiles(row.payload);
+      }
+    }
+
+    await dbRun("DELETE FROM sync_data WHERE uuid = ?", [uuid]);
+    return res.json({ success: true });
+  } catch (err) {
+    console.error("Failed to delete cloud sync data:", err);
+    return res.status(500).json({ error: "Failed to delete cloud data" });
   }
 });
 
