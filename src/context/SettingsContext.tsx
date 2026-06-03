@@ -1,106 +1,229 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { DashboardSettings, SettingsContextType } from '../types';
+import { AuthUser, DashboardSettings, SettingsContextType } from '../types';
+import { defaultSettings } from '../config/defaultDashboardSettings';
 
-export const defaultSettings: DashboardSettings = {
-  theme: 'system',
-  background: 'mesh',
-  backgroundImageDesktopUrl: '',
-  backgroundImageMobileUrl: '',
-  gridSize: 'medium',
-  showClock: true,
-  showSearch: true,
-  searchEngine: 'bing',
-  customSearchUrl: '',
-  proxyDownloadBaseUrl: 'https://proxy-d.partialy.cn',
-  proxyDownloadParamName: 'url',
-  windowFrameStyle: 'mac',
-  language: 'zh',
-  showLunar: true,
-  showSeconds: false,
-  fontFamily: 'sans',
-  showWeather: true,
-  primaryColor: '#000000',
-  city: 'Beijing',
-  categories: [
-    { id: 'all', name: '全部' },
-    { id: 'work', name: '工作' },
-    { id: 'social', name: '社交' },
-    { id: 'entertainment', name: '娱乐' },
-  ],
-  apps: [
-    { id: '1', title: 'GitHub', url: 'https://github.com', iconType: 'built-in', iconValue: 'Github', categoryId: 'work' },
-    { id: '2', title: 'Twitter', url: 'https://twitter.com', iconType: 'built-in', iconValue: 'Twitter', categoryId: 'social' },
-    { id: '3', title: 'YouTube', url: 'https://youtube.com', iconType: 'built-in', iconValue: 'Youtube', categoryId: 'entertainment' },
-    { id: '4', title: 'Google', url: 'https://google.com', iconType: 'built-in', iconValue: 'Search', categoryId: 'all' },
-  ],
-  syncApiUrl: '',
-  syncApiKey: '',
-  syncEnabled: false,
-  syncUserUuid: null,
-  syncUserEmail: null,
-  syncUserNickname: null,
-  syncUserAvatar: null,
-  defaultCategoryId: null,
-};
+export { defaultSettings };
 
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
+const AUTH_TOKEN_KEY = 'dashboard-auth-token';
 
-function normalizeSettings(saved?: Partial<DashboardSettings> | null): DashboardSettings {
-  if (!saved) return defaultSettings;
-
-  const legacyBackgroundImageUrl = (saved as Partial<DashboardSettings> & { backgroundImageUrl?: string }).backgroundImageUrl;
-  return {
-    ...defaultSettings,
-    ...saved,
-    backgroundImageDesktopUrl: saved.backgroundImageDesktopUrl || legacyBackgroundImageUrl || '',
-    backgroundImageMobileUrl: saved.backgroundImageMobileUrl || '',
-  };
+function readStoredToken() {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
 }
 
-function readLocalSettings() {
-  const saved = localStorage.getItem('dashboard-settings');
-  if (!saved) return null;
+function writeStoredToken(token: string) {
+  try {
+    localStorage.setItem(AUTH_TOKEN_KEY, token);
+  } catch {
+    // Token persistence is a convenience; in-memory login still works for this tab.
+  }
+}
 
-  return normalizeSettings(JSON.parse(saved));
+function clearStoredToken() {
+  try {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+    localStorage.removeItem('dashboard-settings');
+  } catch {
+    // Ignore storage cleanup failures.
+  }
+}
+
+function normalizeSettings(saved?: Partial<DashboardSettings> | null): DashboardSettings {
+  if (!saved) return { ...defaultSettings };
+
+  const legacy = saved as Partial<DashboardSettings> & {
+    backgroundImageUrl?: string;
+    syncApiUrl?: string;
+    syncApiKey?: string;
+  };
+  const { syncApiUrl: _syncApiUrl, syncApiKey: _syncApiKey, ...safeSaved } = legacy;
+  return {
+    ...defaultSettings,
+    ...safeSaved,
+    backgroundImageDesktopUrl: saved.backgroundImageDesktopUrl || legacy.backgroundImageUrl || '',
+    backgroundImageMobileUrl: saved.backgroundImageMobileUrl || '',
+  };
 }
 
 function isValidRemoteSettings(value: DashboardSettings | null): value is DashboardSettings {
   return Boolean(value && Array.isArray(value.categories) && Array.isArray(value.apps));
 }
 
-function mergeRemoteSettings(localSettings: DashboardSettings, remoteSettings: DashboardSettings): DashboardSettings {
+function withUser(settings: DashboardSettings, user: AuthUser): DashboardSettings {
   return {
-    ...defaultSettings,
-    ...remoteSettings,
-    syncApiUrl: localSettings.syncApiUrl,
-    syncApiKey: localSettings.syncApiKey,
-    syncEnabled: localSettings.syncEnabled,
-    syncUserUuid: localSettings.syncUserUuid,
-    syncUserEmail: localSettings.syncUserEmail,
-    syncUserNickname: localSettings.syncUserNickname,
-    syncUserAvatar: localSettings.syncUserAvatar || remoteSettings.syncUserAvatar || null,
+    ...settings,
+    syncEnabled: true,
+    syncUserUuid: user.uuid,
+    syncUserEmail: user.email,
+    syncUserNickname: user.nickname,
+    syncUserAvatar: user.avatar || settings.syncUserAvatar || null,
+  };
+}
+
+function authHeaders(token: string, json = false): Record<string, string> {
+  return {
+    ...(json ? { 'Content-Type': 'application/json' } : {}),
+    Authorization: `Bearer ${token}`,
   };
 }
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
-  const [settings, setSettings] = useState<DashboardSettings>(() => {
-    try {
-      return readLocalSettings() || defaultSettings;
-    } catch (e) {
-      console.error("Failed to parse settings from local storage:", e);
-      return defaultSettings;
-    }
-  });
-
+  const [settings, setSettings] = useState<DashboardSettings>(() => ({ ...defaultSettings }));
+  const [authToken, setAuthToken] = useState<string | null>(() => readStoredToken());
   const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'general' | 'appearance' | 'widgets' | 'apps' | 'backup' | 'data'>('general');
+  const [pendingAddAppCategory, setPendingAddAppCategory] = useState<string | null>(null);
+
+  const isLoggedIn = Boolean(authToken && settings.syncUserUuid);
+  const canEditSettings = isLoggedIn;
+
+  const pullRemoteSettings = async (token: string) => {
+    try {
+      const response = await fetch('/api/sync/pull', {
+        headers: authHeaders(token),
+      });
+      if (!response.ok) return null;
+      const data = await response.json();
+      if (data.success && data.payload) {
+        return normalizeSettings(data.payload);
+      }
+    } catch (err) {
+      console.error('Failed to pull configuration from cloud:', err);
+    }
+    return null;
+  };
+
+  const pushSettings = async (nextSettings: DashboardSettings, token: string) => {
+    try {
+      const response = await fetch('/api/sync/push', {
+        method: 'POST',
+        headers: authHeaders(token, true),
+        body: JSON.stringify({ payload: nextSettings }),
+      });
+      return response.ok;
+    } catch (err) {
+      console.error('Failed to push configuration to cloud:', err);
+      return false;
+    }
+  };
+
+  const completeLogin = async (token: string, user: AuthUser) => {
+    writeStoredToken(token);
+    setAuthToken(token);
+
+    const remoteSettings = await pullRemoteSettings(token);
+    const nextSettings = withUser(
+      isValidRemoteSettings(remoteSettings) ? remoteSettings : normalizeSettings(null),
+      user
+    );
+    setSettings(nextSettings);
+
+    if (!isValidRemoteSettings(remoteSettings)) {
+      await pushSettings(nextSettings, token);
+    }
+  };
+
+  const refreshSession = async () => {
+    const token = authToken || readStoredToken();
+    if (!token) {
+      setAuthToken(null);
+      setSettings({ ...defaultSettings });
+      return false;
+    }
+
+    try {
+      const response = await fetch('/api/auth/session', {
+        headers: authHeaders(token),
+      });
+      if (!response.ok) {
+        clearStoredToken();
+        setAuthToken(null);
+        setSettings({ ...defaultSettings });
+        return false;
+      }
+
+      const data = await response.json();
+      if (!data.success || !data.user) {
+        clearStoredToken();
+        setAuthToken(null);
+        setSettings({ ...defaultSettings });
+        return false;
+      }
+
+      const activeToken = data.token || token;
+      if (activeToken !== token) {
+        writeStoredToken(activeToken);
+      }
+      setAuthToken(activeToken);
+
+      const remoteSettings = await pullRemoteSettings(activeToken);
+      setSettings(withUser(isValidRemoteSettings(remoteSettings) ? remoteSettings : normalizeSettings(null), data.user));
+      return true;
+    } catch (err) {
+      console.error('Failed to refresh login session:', err);
+      return false;
+    }
+  };
+
+  const signOut = async () => {
+    const token = authToken || readStoredToken();
+    if (token) {
+      try {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: authHeaders(token),
+        });
+      } catch (err) {
+        console.error('Failed to sign out:', err);
+      }
+    }
+
+    clearStoredToken();
+    setAuthToken(null);
+    setSettings({ ...defaultSettings });
+  };
+
+  const pushToCloud = async (customSettings?: DashboardSettings) => {
+    const token = authToken || readStoredToken();
+    if (!token) return false;
+    return pushSettings(customSettings || settings, token);
+  };
+
+  const pullFromCloud = async () => {
+    const token = authToken || readStoredToken();
+    if (!token) return null;
+    return pullRemoteSettings(token);
+  };
+
+  const reloadSettings = async () => {
+    await refreshSession();
+  };
+
+  const updateSettings = (newSettings: Partial<DashboardSettings>, options: { push?: boolean } = {}) => {
+    setSettings((prev) => {
+      const token = authToken || readStoredToken();
+      if (!token || !prev.syncUserUuid) {
+        return prev;
+      }
+
+      const updated = normalizeSettings({ ...prev, ...newSettings });
+      const shouldPush = options.push !== false;
+      if (shouldPush) {
+        void pushSettings(updated, token);
+      }
+      return updated;
+    });
+  };
 
   useEffect(() => {
-    localStorage.setItem('dashboard-settings', JSON.stringify(settings));
-    
     const root = window.document.documentElement;
     root.classList.remove('light', 'dark');
-    
-    // Update Theme
+
     if (settings.theme === 'system') {
       const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       root.classList.add(systemTheme);
@@ -110,23 +233,12 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       setIsDarkMode(settings.theme === 'dark');
     }
 
-    // Update Font Family
     root.classList.remove('font-sans', 'font-serif', 'font-mono', 'font-rounded');
     root.classList.add(`font-${settings.fontFamily}`);
-
-    // Update Primary Color
     root.style.setProperty('--primary-hex', settings.primaryColor);
-    // Convert hex to oklch or just use hex if tailwind supports it directly in variables
-    // For simplicity with the current oklch setup, we can inject a style tag or use inline styles
-    // But better to use a data attribute or just set the variable
     root.style.setProperty('--primary', settings.primaryColor);
-    
-    // If it's dark mode, we might want a lighter version of the primary color or just the same
-    // The current CSS uses oklch(0.205 0 0) for light and oklch(0.922 0 0) for dark
-    // We will override this with the hex color
   }, [settings]);
 
-  // Listen for system theme changes
   useEffect(() => {
     if (settings.theme !== 'system') return;
 
@@ -142,102 +254,25 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     return () => mediaQuery.removeEventListener('change', handleChange);
   }, [settings.theme]);
 
-  const pushToCloud = async (customSettings?: DashboardSettings) => {
-    const s = customSettings || settings;
-    const uuid = s.syncUserUuid;
-    if (!uuid) return false;
-    try {
-      const apiBase = s.syncApiUrl.trim() || window.location.origin;
-      const url = `${apiBase.replace(/\/+$/, "")}/api/sync/push`;
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json"
-      };
-      if (s.syncApiKey) {
-        headers["X-API-Key"] = s.syncApiKey;
-      }
-      const response = await fetch(url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          uuid,
-          payload: s
-        })
-      });
-      return response.ok;
-    } catch (err) {
-      console.error("Failed to push configuration to cloud:", err);
-      return false;
-    }
-  };
-
-  const pullFromCloud = async (customSettings?: DashboardSettings) => {
-    const s = customSettings || settings;
-    const uuid = s.syncUserUuid;
-    if (!uuid) return null;
-    try {
-      const apiBase = s.syncApiUrl.trim() || window.location.origin;
-      const url = `${apiBase.replace(/\/+$/, "")}/api/sync/pull?uuid=${uuid}`;
-      const headers: Record<string, string> = {};
-      if (s.syncApiKey) {
-        headers["X-API-Key"] = s.syncApiKey;
-      }
-      const response = await fetch(url, { headers });
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.payload) {
-          return data.payload as DashboardSettings;
-        }
-      }
-    } catch (err) {
-      console.error("Failed to pull configuration from cloud:", err);
-    }
-    return null;
-  };
-
-  const reloadSettings = async () => {
-    let localSettings = settings;
-    try {
-      localSettings = readLocalSettings() || settings;
-    } catch (e) {
-      console.error("Failed to parse settings from local storage:", e);
-    }
-
-    if (localSettings.syncEnabled && localSettings.syncUserUuid) {
-      const remoteSettings = await pullFromCloud(localSettings);
-      if (isValidRemoteSettings(remoteSettings)) {
-        setSettings(mergeRemoteSettings(localSettings, remoteSettings));
-        return;
-      }
-    }
-
-    setSettings(localSettings);
-  };
-
-  // Pull on load and prefer cloud data when sync credentials exist locally.
   useEffect(() => {
-    reloadSettings();
+    void refreshSession();
   }, []);
 
-  // 2. Push on exit / tab inactive / unload
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        if (settings.syncEnabled && settings.syncUserUuid) {
-          pushToCloud(settings);
-        }
-      } else {
-        reloadSettings();
+        void pushToCloud(settings);
+        return;
       }
+      void reloadSettings();
     };
 
     const handleBeforeUnload = () => {
-      if (settings.syncEnabled && settings.syncUserUuid) {
-        pushToCloud(settings);
-      }
+      void pushToCloud(settings);
     };
 
     const handleFocus = () => {
-      reloadSettings();
+      void reloadSettings();
     };
 
     window.addEventListener('visibilitychange', handleVisibilityChange);
@@ -249,41 +284,21 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('focus', handleFocus);
     };
-  }, [settings]);
-
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'general' | 'appearance' | 'widgets' | 'apps' | 'backup' | 'data'>('general');
-  const [pendingAddAppCategory, setPendingAddAppCategory] = useState<string | null>(null);
-
-  const updateSettings = (newSettings: Partial<DashboardSettings>, options: { push?: boolean } = {}) => {
-    setSettings((prev) => {
-      const updated = { ...prev, ...newSettings };
-      const shouldPush = options.push !== false
-        && prev.syncEnabled
-        && prev.syncUserUuid
-        && updated.syncEnabled
-        && updated.syncUserUuid;
-
-      if (shouldPush) {
-        pushToCloud(updated);
-      }
-      return updated;
-    });
-  };
-
-  const resetLocalSettings = () => {
-    localStorage.removeItem('dashboard-settings');
-    setSettings(defaultSettings);
-  };
+  }, [settings, authToken]);
 
   return (
-    <SettingsContext.Provider value={{ 
-      settings, 
-      updateSettings, 
-      resetLocalSettings,
-      isDarkMode, 
-      pushToCloud, 
+    <SettingsContext.Provider value={{
+      settings,
+      updateSettings,
+      isDarkMode,
+      pushToCloud,
       pullFromCloud,
+      authToken,
+      isLoggedIn,
+      canEditSettings,
+      completeLogin,
+      refreshSession,
+      signOut,
       isSettingsOpen,
       setIsSettingsOpen,
       settingsTab,

@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import path from "path";
 import fs from "fs";
+import { createHash, randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import cors from "cors";
 import multer from "multer";
@@ -10,6 +11,7 @@ import { createServer as createViteServer } from "vite";
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
+const AUTH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const dataDir = path.join(process.cwd(), "data");
 const uploadsDir = path.join(process.cwd(), "uploads");
@@ -46,6 +48,19 @@ interface SyncRow {
   updated_at: string;
 }
 
+interface AuthTokenRow {
+  token_hash: string;
+  uuid: string;
+  expires_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+type AuthedRequest = express.Request & {
+  authUser?: UserRow;
+  authToken?: string;
+};
+
 const db = new DatabaseSync(dbPath);
 
 function dbRun(sql: string, params: SQLInputValue[] = []) {
@@ -76,6 +91,17 @@ async function initDB() {
     )
   `);
 
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS auth_tokens (
+      token_hash TEXT PRIMARY KEY,
+      uuid TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (uuid) REFERENCES users(uuid) ON DELETE CASCADE
+    )
+  `);
+
   console.log(`SQLite database ready at ${dbPath}`);
 }
 
@@ -85,6 +111,72 @@ function generateUUID() {
     const v = c === "x" ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
+}
+
+function hashToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function createTokenExpiry() {
+  return new Date(Date.now() + AUTH_TOKEN_TTL_MS).toISOString();
+}
+
+function toPublicUser(user: UserRow) {
+  return {
+    uuid: user.uuid,
+    email: user.email,
+    nickname: user.nickname,
+    avatar: user.avatar || null,
+  };
+}
+
+async function issueAuthToken(uuid: string) {
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = hashToken(token);
+  const expiresAt = createTokenExpiry();
+  await dbRun(
+    "INSERT INTO auth_tokens (token_hash, uuid, expires_at) VALUES (?, ?, ?)",
+    [tokenHash, uuid, expiresAt]
+  );
+  return { token, expiresAt };
+}
+
+function readBearerToken(req: express.Request) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader) return null;
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  return match?.[1]?.trim() || null;
+}
+
+async function getUserByToken(token: string) {
+  const tokenHash = hashToken(token);
+  const tokenRow = await dbGet<AuthTokenRow>(
+    "SELECT * FROM auth_tokens WHERE token_hash = ?",
+    [tokenHash]
+  );
+  if (!tokenRow) return null;
+
+  if (Date.parse(tokenRow.expires_at) <= Date.now()) {
+    await dbRun("DELETE FROM auth_tokens WHERE token_hash = ?", [tokenHash]);
+    return null;
+  }
+
+  const user = await dbGet<UserRow>("SELECT * FROM users WHERE uuid = ?", [tokenRow.uuid]);
+  if (!user) {
+    await dbRun("DELETE FROM auth_tokens WHERE token_hash = ?", [tokenHash]);
+    return null;
+  }
+
+  return user;
+}
+
+async function refreshAuthToken(token: string) {
+  const expiresAt = createTokenExpiry();
+  await dbRun(
+    "UPDATE auth_tokens SET expires_at = ?, updated_at = CURRENT_TIMESTAMP WHERE token_hash = ?",
+    [expiresAt, hashToken(token)]
+  );
+  return expiresAt;
 }
 
 function normalizeBaseUrl(req: express.Request) {
@@ -219,34 +311,21 @@ function uploadBackgroundMiddleware(req: express.Request, res: express.Response,
   });
 }
 
-function authKeyMiddleware(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const secretKey = process.env.API_SECRET_KEY;
-  if (!secretKey) {
-    return next();
-  }
-
-  const clientKey = req.headers["x-api-key"] || req.headers["authorization"]?.toString().replace(/^Bearer /, "");
-  if (clientKey === secretKey) {
-    return next();
-  }
-
-  return res.status(401).json({ error: "Unauthorized: Invalid or missing API Key (X-API-Key)" });
-}
-
-async function requireUserUuidMiddleware(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const rawUuid = req.headers["x-user-uuid"] || req.query.uuid || req.body?.uuid;
-  const uuid = Array.isArray(rawUuid) ? rawUuid[0] : rawUuid?.toString();
-  if (!uuid) {
+async function requireAuthTokenMiddleware(req: AuthedRequest, res: express.Response, next: express.NextFunction) {
+  const token = readBearerToken(req);
+  if (!token) {
     cleanupUploadedFile(req.file);
-    return res.status(401).json({ error: "Login is required for uploads" });
+    return res.status(401).json({ error: "Login token is required" });
   }
 
   try {
-    const user = await dbGet<Pick<UserRow, "uuid">>("SELECT uuid FROM users WHERE uuid = ?", [uuid]);
+    const user = await getUserByToken(token);
     if (!user) {
       cleanupUploadedFile(req.file);
-      return res.status(401).json({ error: "Invalid user session" });
+      return res.status(401).json({ error: "Invalid or expired login token" });
     }
+    req.authUser = user;
+    req.authToken = token;
     return next();
   } catch (err) {
     cleanupUploadedFile(req.file);
@@ -314,21 +393,21 @@ app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
-app.post("/api/upload/icon", authKeyMiddleware, uploadIconMiddleware, requireUserUuidMiddleware, (req, res) => {
+app.post("/api/upload/icon", requireAuthTokenMiddleware, uploadIconMiddleware, (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: "No icon file uploaded" });
   }
   return res.json({ success: true, url: buildIconLink(req, req.file) });
 });
 
-app.post("/api/upload/background", authKeyMiddleware, uploadBackgroundMiddleware, requireUserUuidMiddleware, (req, res) => {
+app.post("/api/upload/background", requireAuthTokenMiddleware, uploadBackgroundMiddleware, (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: "No background file uploaded" });
   }
   return res.json({ success: true, url: buildBackgroundLink(req, req.file) });
 });
 
-app.post("/api/auth/register", authKeyMiddleware, uploadAvatarMiddleware, async (req, res) => {
+app.post("/api/auth/register", uploadAvatarMiddleware, async (req, res) => {
   const { email, password, nickname } = req.body;
   const avatar = req.file ? buildAvatarLink(req, req.file) : req.body.avatar || null;
 
@@ -354,8 +433,10 @@ app.post("/api/auth/register", authKeyMiddleware, uploadAvatarMiddleware, async 
       [uuid, email, hashedPassword, nickname, avatar]
     );
 
+    const auth = await issueAuthToken(uuid);
     return res.json({
       success: true,
+      ...auth,
       user: { uuid, email, nickname, avatar },
     });
   } catch (err) {
@@ -365,7 +446,7 @@ app.post("/api/auth/register", authKeyMiddleware, uploadAvatarMiddleware, async 
   }
 });
 
-app.post("/api/auth/login", authKeyMiddleware, async (req, res) => {
+app.post("/api/auth/login", async (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) {
     return res.status(400).json({ error: "Email and password are required" });
@@ -382,14 +463,11 @@ app.post("/api/auth/login", authKeyMiddleware, async (req, res) => {
       return res.status(401).json({ error: "Invalid email or password" });
     }
 
+    const auth = await issueAuthToken(user.uuid);
     return res.json({
       success: true,
-      user: {
-        uuid: user.uuid,
-        email: user.email,
-        nickname: user.nickname,
-        avatar: user.avatar || null,
-      },
+      ...auth,
+      user: toPublicUser(user),
     });
   } catch (err) {
     console.error("Failed to login user:", err);
@@ -397,17 +475,43 @@ app.post("/api/auth/login", authKeyMiddleware, async (req, res) => {
   }
 });
 
-app.post("/api/sync/push", authKeyMiddleware, async (req, res) => {
-  const { uuid, payload } = req.body;
-  if (!uuid || !payload) {
-    return res.status(400).json({ error: "UUID and payload are required" });
+app.get("/api/auth/session", requireAuthTokenMiddleware, async (req: AuthedRequest, res) => {
+  if (!req.authUser || !req.authToken) {
+    return res.status(401).json({ error: "Invalid login token" });
+  }
+
+  try {
+    const expiresAt = await refreshAuthToken(req.authToken);
+    return res.json({
+      success: true,
+      token: req.authToken,
+      expiresAt,
+      user: toPublicUser(req.authUser),
+    });
+  } catch (err) {
+    console.error("Failed to refresh login session:", err);
+    return res.status(500).json({ error: "Failed to refresh login session" });
+  }
+});
+
+app.post("/api/auth/logout", requireAuthTokenMiddleware, async (req: AuthedRequest, res) => {
+  if (req.authToken) {
+    await dbRun("DELETE FROM auth_tokens WHERE token_hash = ?", [hashToken(req.authToken)]);
+  }
+  return res.json({ success: true });
+});
+
+app.post("/api/sync/push", requireAuthTokenMiddleware, async (req: AuthedRequest, res) => {
+  const { payload } = req.body;
+  if (!payload) {
+    return res.status(400).json({ error: "Payload is required" });
   }
 
   const payloadStr = typeof payload === "string" ? payload : JSON.stringify(payload);
   try {
     await dbRun(
       "REPLACE INTO sync_data (uuid, payload, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
-      [uuid, payloadStr]
+      [req.authUser!.uuid, payloadStr]
     );
     return res.json({ success: true, message: "Sync successful" });
   } catch (err) {
@@ -416,15 +520,9 @@ app.post("/api/sync/push", authKeyMiddleware, async (req, res) => {
   }
 });
 
-app.get("/api/sync/pull", authKeyMiddleware, async (req, res) => {
-  const rawUuid = req.headers["x-user-uuid"] || req.query.uuid;
-  const uuid = Array.isArray(rawUuid) ? rawUuid[0] : rawUuid;
-  if (!uuid) {
-    return res.status(400).json({ error: "User UUID is required" });
-  }
-
+app.get("/api/sync/pull", requireAuthTokenMiddleware, async (req: AuthedRequest, res) => {
   try {
-    const row = await dbGet<SyncRow>("SELECT payload FROM sync_data WHERE uuid = ?", [String(uuid)]);
+    const row = await dbGet<SyncRow>("SELECT payload FROM sync_data WHERE uuid = ?", [req.authUser!.uuid]);
     if (!row) {
       return res.json({ success: true, payload: null });
     }
@@ -440,14 +538,9 @@ app.get("/api/sync/pull", authKeyMiddleware, async (req, res) => {
   }
 });
 
-app.delete("/api/sync/cloud", authKeyMiddleware, requireUserUuidMiddleware, async (req, res) => {
-  const rawUuid = req.headers["x-user-uuid"] || req.query.uuid || req.body?.uuid;
-  const uuid = Array.isArray(rawUuid) ? rawUuid[0] : rawUuid?.toString();
-  if (!uuid) {
-    return res.status(400).json({ error: "User UUID is required" });
-  }
-
+app.delete("/api/sync/cloud", requireAuthTokenMiddleware, async (req: AuthedRequest, res) => {
   try {
+    const uuid = req.authUser!.uuid;
     const row = await dbGet<SyncRow>("SELECT payload FROM sync_data WHERE uuid = ?", [uuid]);
     if (row) {
       try {

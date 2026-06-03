@@ -20,6 +20,13 @@ export interface Category {
   name: string;
 }
 
+export type AuthUser = {
+  uuid: string;
+  email: string;
+  nickname: string;
+  avatar: string | null;
+};
+
 export type DashboardSettings = {
   theme: Theme;
   background: BackgroundStyle;
@@ -42,9 +49,6 @@ export type DashboardSettings = {
   city: string;
   categories: Category[];
   apps: AppItem[];
-  // Sync additions
-  syncApiUrl: string;
-  syncApiKey: string;
   syncEnabled: boolean;
   syncUserUuid: string | null;
   syncUserEmail: string | null;
@@ -56,10 +60,15 @@ export type DashboardSettings = {
 export type SettingsContextType = {
   settings: DashboardSettings;
   updateSettings: (newSettings: Partial<DashboardSettings>, options?: { push?: boolean }) => void;
-  resetLocalSettings: () => void;
   isDarkMode: boolean;
   pushToCloud: (customSettings?: DashboardSettings) => Promise<boolean>;
-  pullFromCloud: (customSettings?: DashboardSettings) => Promise<DashboardSettings | null>;
+  pullFromCloud: () => Promise<DashboardSettings | null>;
+  authToken: string | null;
+  isLoggedIn: boolean;
+  canEditSettings: boolean;
+  completeLogin: (token: string, user: AuthUser) => Promise<void>;
+  refreshSession: () => Promise<boolean>;
+  signOut: () => Promise<void>;
   isSettingsOpen: boolean;
   setIsSettingsOpen: (open: boolean) => void;
   settingsTab: 'general' | 'appearance' | 'widgets' | 'apps' | 'backup' | 'data';

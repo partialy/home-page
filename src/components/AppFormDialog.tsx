@@ -32,7 +32,7 @@ interface AppFormDialogProps {
 }
 
 export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId, onSave }: AppFormDialogProps) {
-  const { settings } = useSettings();
+  const { settings, authToken, canEditSettings } = useSettings();
   const t = translations[settings.language];
 
   const [title, setTitle] = useState('');
@@ -44,7 +44,7 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
   const [uploadError, setUploadError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const isLoggedIn = Boolean(settings.syncUserUuid);
+  const isLoggedIn = Boolean(authToken && settings.syncUserUuid);
 
   // Initialize form state when opened or when appToEdit changes
   useEffect(() => {
@@ -72,7 +72,7 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!settings.syncUserUuid) {
+    if (!authToken) {
       setUploadError(settings.language === 'zh' ? '请先登录后再上传图片。' : 'Please sign in before uploading images.');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
@@ -87,12 +87,10 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
     setUploadError('');
     setUploading(true);
     try {
-      const apiBase = settings.syncApiUrl.trim() || window.location.origin;
-      const endpoint = `${apiBase.replace(/\/+$/, '')}/api/upload/icon`;
+      const endpoint = '/api/upload/icon';
       const headers: Record<string, string> = {
-        'X-User-UUID': settings.syncUserUuid,
+        Authorization: `Bearer ${authToken}`,
       };
-      if (settings.syncApiKey) headers['X-API-Key'] = settings.syncApiKey;
 
       const formData = new FormData();
       formData.append('icon', file);
@@ -114,6 +112,8 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
   };
 
   const handleSave = () => {
+    if (!canEditSettings) return;
+
     const id = appToEdit ? appToEdit.id : Date.now().toString();
     const finalApp: AppItem = {
       id,
@@ -145,7 +145,8 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
             <Input 
               id="app-form-title-input"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => setTitle(e.target.value)}
+              disabled={!canEditSettings}
               className="h-9 text-sm bg-foreground/5 border-none focus-visible:ring-1 focus-visible:ring-primary/40 text-foreground"
               placeholder={settings.language === 'zh' ? '输入应用名称' : 'e.g. My App'}
             />
@@ -155,7 +156,8 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
             <Input 
               id="app-form-url-input"
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
+            onChange={(e) => setUrl(e.target.value)}
+              disabled={!canEditSettings}
               className="h-9 text-sm bg-foreground/5 border-none focus-visible:ring-1 focus-visible:ring-primary/40 text-foreground"
               placeholder="https://example.com"
             />
@@ -171,6 +173,7 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
                   type="button"
                   variant={categoryId === c.id ? 'default' : 'outline'}
                   onClick={() => setCategoryId(c.id)}
+                  disabled={!canEditSettings}
                   className={cn(
                     "text-[10px] h-6 cursor-pointer rounded-md transition-all font-medium",
                     categoryId !== c.id && "bg-foreground/5 text-foreground/70 hover:bg-foreground/10"
@@ -191,6 +194,7 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
                 type="button"
                 variant={iconType === 'built-in' ? 'default' : 'outline'}
                 onClick={() => setIconType('built-in')}
+                disabled={!canEditSettings}
                 className={cn("text-[10px] h-7 gap-1.5 cursor-pointer rounded-lg", iconType !== 'built-in' && "bg-foreground/5 text-foreground/70")}
               >
                 <Icons.Box className="w-3.5 h-3.5" /> {t.builtIn}
@@ -201,6 +205,7 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
                 type="button"
                 variant={iconType === 'url' ? 'default' : 'outline'}
                 onClick={() => setIconType('url')}
+                disabled={!canEditSettings}
                 className={cn("text-[10px] h-7 gap-1.5 cursor-pointer rounded-lg", iconType !== 'url' && "bg-foreground/5 text-foreground/70")}
               >
                 <Icons.Globe className="w-3.5 h-3.5" /> {t.customUrl}
@@ -243,6 +248,7 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
                     id={`app-form-icon-grid-btn-${iconName}`}
                     type="button"
                     onClick={() => setIconValue(iconName)}
+                    disabled={!canEditSettings}
                     className={cn(
                       "w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer hover:bg-foreground/10 text-foreground/70",
                       iconValue === iconName ? "bg-primary text-primary-foreground hover:bg-primary/90" : ""
@@ -262,6 +268,7 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
                 id="app-form-custom-icon-url"
                 value={iconValue.startsWith('data:') ? '' : iconValue}
                 onChange={(e) => setIconValue(e.target.value)}
+                disabled={!canEditSettings}
                 className="h-9 text-sm bg-foreground/5 border-none focus-visible:ring-1 focus-visible:ring-primary/40 text-foreground"
                 placeholder="https://example.com/icon.png"
               />
@@ -308,7 +315,7 @@ export function AppFormDialog({ open, onOpenChange, appToEdit, defaultCategoryId
           <Button
             id="app-form-save-btn"
             onClick={handleSave}
-            disabled={uploading}
+            disabled={uploading || !canEditSettings}
             className="flex-1 transition-transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer rounded-xl bg-primary text-primary-foreground"
           >
             {settings.language === 'zh' ? '完成' : 'Done'}

@@ -196,7 +196,8 @@ export function Dashboard() {
     setPendingAddAppCategory,
     pullFromCloud,
     updateSettings,
-    reloadSettings
+    reloadSettings,
+    canEditSettings
   } = useSettings();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategoryId, setActiveCategoryId] = useState(() => settings.defaultCategoryId || 'all');
@@ -279,6 +280,7 @@ export function Dashboard() {
   });
 
   const reorderApps = (sourceId: string, targetId: string) => {
+    if (!canEditSettings) return;
     if (sourceId === targetId) return;
 
     const sourceIndex = settings.apps.findIndex(app => app.id === sourceId);
@@ -483,7 +485,7 @@ export function Dashboard() {
                 onDragEnd={() => setDraggingAppId(null)}
               />
             ))}
-            {filteredApps.length > 0 && (
+            {canEditSettings && filteredApps.length > 0 && (
               <AddAppTile
                 index={filteredApps.length}
                 onClick={() => {
@@ -504,15 +506,17 @@ export function Dashboard() {
                     ? '当前分类或搜索下无可用书签。立即添加一个新的快捷方式吧！'
                     : 'No bookmarks in this configuration. Add a new shortcut to begin!'}
                 </p>
-                <button
-                  onClick={() => {
-                    setIsAddAppOpen(true);
-                  }}
-                  className="px-4 py-2 text-xs font-bold bg-primary text-primary-foreground hover:bg-opacity-90 rounded-xl cursor-pointer shadow-md flex items-center gap-1.5 transition-all active:scale-95"
-                >
-                  <PlusCircle className="h-4 w-4" />
-                  <span>{settings.language === 'zh' ? '添加新应用' : 'Add App'}</span>
-                </button>
+                {canEditSettings && (
+                  <button
+                    onClick={() => {
+                      setIsAddAppOpen(true);
+                    }}
+                    className="px-4 py-2 text-xs font-bold bg-primary text-primary-foreground hover:bg-opacity-90 rounded-xl cursor-pointer shadow-md flex items-center gap-1.5 transition-all active:scale-95"
+                  >
+                    <PlusCircle className="h-4 w-4" />
+                    <span>{settings.language === 'zh' ? '添加新应用' : 'Add App'}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -531,16 +535,17 @@ export function Dashboard() {
             style={{ top: contextMenu.y, left: contextMenu.x }}
             className="fixed z-50 min-w-[170px] overflow-hidden rounded-2xl border border-foreground/10 bg-background/85 backdrop-blur-xl p-1.5 shadow-2xl select-none"
           >
-            {/* Add Option */}
-            <button
-              onClick={() => {
-                setIsAddAppOpen(true);
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-bold rounded-xl hover:bg-primary hover:text-primary-foreground text-foreground/80 hover:shadow-sm transition-all text-left cursor-pointer group"
-            >
-              <PlusCircle className="w-4 h-4 text-primary group-hover:text-primary-foreground transition-all" />
-              <span>{settings.language === 'zh' ? '添加应用' : 'Add App'}</span>
-            </button>
+            {canEditSettings && (
+              <button
+                onClick={() => {
+                  setIsAddAppOpen(true);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-bold rounded-xl hover:bg-primary hover:text-primary-foreground text-foreground/80 hover:shadow-sm transition-all text-left cursor-pointer group"
+              >
+                <PlusCircle className="w-4 h-4 text-primary group-hover:text-primary-foreground transition-all" />
+                <span>{settings.language === 'zh' ? '添加应用' : 'Add App'}</span>
+              </button>
+            )}
             
             {/* Refresh Option */}
             <button
@@ -557,25 +562,27 @@ export function Dashboard() {
               <span>{isRefreshing ? (settings.language === 'zh' ? '正在刷新...' : 'Refreshing...') : (settings.language === 'zh' ? '刷新数据' : 'Refresh Data')}</span>
             </button>
             
-            <div className="h-px bg-foreground/10 my-1.5" />
+            {canEditSettings && <div className="h-px bg-foreground/10 my-1.5" />}
 
             {/* Manage Option */}
-            <button
-              onClick={() => {
-                setSettingsTab('apps');
-                setIsSettingsOpen(true);
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-bold rounded-xl hover:bg-foreground/10 text-foreground/80 transition-all text-left cursor-pointer"
-            >
-              <SettingsIcon className="w-4 h-4 text-emerald-500" />
-              <span>{settings.language === 'zh' ? '管理分类/应用' : 'Manage Content'}</span>
-            </button>
+            {canEditSettings && (
+              <button
+                onClick={() => {
+                  setSettingsTab('apps');
+                  setIsSettingsOpen(true);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-bold rounded-xl hover:bg-foreground/10 text-foreground/80 transition-all text-left cursor-pointer"
+              >
+                <SettingsIcon className="w-4 h-4 text-emerald-500" />
+                <span>{settings.language === 'zh' ? '管理分类/应用' : 'Manage Content'}</span>
+              </button>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
 
       <AppFormDialog
-        open={isAddAppOpen}
+        open={canEditSettings && isAddAppOpen}
         onOpenChange={setIsAddAppOpen}
         defaultCategoryId={activeCategoryId === 'all' ? 'all' : activeCategoryId}
         onSave={(newApp) => {

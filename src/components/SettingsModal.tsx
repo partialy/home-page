@@ -23,7 +23,7 @@ import { AppItem, Category } from '../types';
 
 type TabType = 'general' | 'appearance' | 'widgets' | 'apps' | 'backup' | 'data';
 type BackgroundTarget = 'desktop' | 'mobile';
-type DataAction = 'local' | 'cloud' | 'all';
+type DataAction = 'cloud';
 
 const BUILT_IN_ICONS = [
   'Github', 'Twitter', 'Youtube', 'Facebook', 'Instagram', 'Linkedin', 'Mail', 'Globe', 'Code', 'Terminal', 
@@ -37,9 +37,12 @@ export function SettingsModal() {
   const { 
     settings, 
     updateSettings, 
-    resetLocalSettings,
     pushToCloud, 
     pullFromCloud,
+    authToken,
+    canEditSettings,
+    completeLogin,
+    signOut,
     isSettingsOpen,
     setIsSettingsOpen,
     settingsTab: activeTab,
@@ -60,7 +63,7 @@ export function SettingsModal() {
   const [confirmDataAction, setConfirmDataAction] = useState<DataAction | null>(null);
   const [dataActionStatus, setDataActionStatus] = useState<{ type: 'success' | 'error' | 'loading'; message: string } | null>(null);
   const t = translations[settings.language];
-  const isLoggedIn = Boolean(settings.syncUserUuid);
+  const isLoggedIn = Boolean(authToken && settings.syncUserUuid);
 
   // Cloud Sync state variables
   const [syncEmail, setSyncEmail] = useState('');
@@ -81,14 +84,7 @@ export function SettingsModal() {
     setConnectionStatus('loading');
     setConnectionMessage(settings.language === 'zh' ? '正在连接检测 health 接口...' : 'Checking connection status...');
     try {
-      const apiBase = settings.syncApiUrl.trim() || window.location.origin;
-      const url = `${apiBase.replace(/\/+$/, "")}/api/health`;
-      const headers: Record<string, string> = {};
-      if (settings.syncApiKey) {
-        headers['X-API-Key'] = settings.syncApiKey;
-      }
-      
-      const res = await fetch(url, { headers, method: 'GET' });
+      const res = await fetch('/api/health', { method: 'GET' });
       if (res.ok) {
         const data = await res.json();
         if (data.status === 'ok') {
@@ -121,16 +117,11 @@ export function SettingsModal() {
     setAuthMessage(settings.language === 'zh' ? '正在提交...' : 'Submitting...');
     
     try {
-      const apiBase = settings.syncApiUrl.trim() || window.location.origin;
       const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
-      const url = `${apiBase.replace(/\/+$/, "")}${endpoint}`;
       
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (settings.syncApiKey) {
-        headers['X-API-Key'] = settings.syncApiKey;
-      }
       
       const body = {
         email: syncEmail,
@@ -138,7 +129,7 @@ export function SettingsModal() {
         nickname: authMode === 'register' ? syncNickname : undefined,
       };
       
-      const res = await fetch(url, {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers,
         body: JSON.stringify(body),
@@ -149,27 +140,7 @@ export function SettingsModal() {
         setAuthStatus('success');
         setAuthMessage(settings.language === 'zh' ? '认证成功！自动同步已开启。' : 'Authenticated successfully! Cloud sync activated.');
         
-        const authenticatedSettings = {
-          ...settings,
-          syncUserUuid: data.user.uuid,
-          syncUserEmail: data.user.email,
-          syncUserNickname: data.user.nickname,
-          syncEnabled: true,
-        };
-        const remote = await pullFromCloud(authenticatedSettings);
-        if (remote && Array.isArray(remote.categories) && Array.isArray(remote.apps)) {
-          updateSettings({
-            ...remote,
-            syncApiUrl: settings.syncApiUrl,
-            syncApiKey: settings.syncApiKey,
-            syncUserUuid: data.user.uuid,
-            syncUserEmail: data.user.email,
-            syncUserNickname: data.user.nickname,
-            syncEnabled: true,
-          }, { push: false });
-        } else {
-          updateSettings(authenticatedSettings, { push: false });
-        }
+        await completeLogin(data.token, data.user);
         
         // Reset fields
         setSyncPassword('');
@@ -203,12 +174,10 @@ export function SettingsModal() {
   const handleManualPull = async () => {
     setManualSyncStatus('loading');
     setManualSyncMessage(settings.language === 'zh' ? '正在从云端拉取配置...' : 'Pulling backup from cloud...');
-    const remote = await pullFromCloud(settings);
+    const remote = await pullFromCloud();
     if (remote && Array.isArray(remote.categories) && Array.isArray(remote.apps)) {
       updateSettings({
         ...remote,
-        syncApiUrl: settings.syncApiUrl,
-        syncApiKey: settings.syncApiKey,
         syncEnabled: settings.syncEnabled,
         syncUserUuid: settings.syncUserUuid,
         syncUserEmail: settings.syncUserEmail,
@@ -225,12 +194,7 @@ export function SettingsModal() {
   };
 
   const handleSignOut = () => {
-    updateSettings({
-      syncUserUuid: null,
-      syncUserEmail: null,
-      syncUserNickname: null,
-      syncEnabled: false,
-    });
+    void signOut();
     setAuthStatus('idle');
     setAuthMessage('');
   };
@@ -240,16 +204,17 @@ export function SettingsModal() {
     { id: 'appearance', label: t.appearance, icon: Palette },
     { id: 'widgets', label: t.widgets, icon: LayoutGrid },
     { id: 'apps', label: t.appsAndCategories, icon: Smartphone },
-    { id: 'backup', label: t.backupSync, icon: Cloud },
     { id: 'data', label: settings.language === 'zh' ? '数据管理' : 'Data', icon: Database },
   ] as const;
 
   const handleAddCategory = () => {
+    if (!canEditSettings) return;
     const newCategory: Category = { id: Date.now().toString(), name: 'New Category' };
     updateSettings({ categories: [...settings.categories, newCategory] });
   };
 
   const handleDeleteCategory = (id: string) => {
+    if (!canEditSettings) return;
     if (id === 'all') return;
     updateSettings({
       categories: settings.categories.filter(c => c.id !== id),
@@ -260,11 +225,13 @@ export function SettingsModal() {
   };
 
   const handleDeleteApp = (id: string) => {
+    if (!canEditSettings) return;
     updateSettings({ apps: settings.apps.filter(a => a.id !== id) });
     setConfirmDelete(null);
   };
 
   const handleMoveApp = (id: string, direction: 'up' | 'down') => {
+    if (!canEditSettings) return;
     const currentIndex = settings.apps.findIndex(app => app.id === id);
     const targetIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
 
@@ -277,6 +244,7 @@ export function SettingsModal() {
   };
 
   const handleSaveApp = (app: AppItem) => {
+    if (!canEditSettings) return;
     const exists = settings.apps.some(a => a.id === app.id);
     if (exists) {
       updateSettings({
@@ -352,7 +320,7 @@ export function SettingsModal() {
   };
 
   const uploadBackgroundImage = async (file: File, target: BackgroundTarget) => {
-    if (!settings.syncUserUuid) {
+    if (!authToken) {
       setBackgroundUploadStatus({
         type: 'error',
         message: settings.language === 'zh' ? '请先登录后再上传背景图片。' : 'Please sign in before uploading background images.',
@@ -374,12 +342,10 @@ export function SettingsModal() {
     });
 
     try {
-      const apiBase = settings.syncApiUrl.trim() || window.location.origin;
-      const endpoint = `${apiBase.replace(/\/+$/, '')}/api/upload/background`;
+      const endpoint = '/api/upload/background';
       const headers: Record<string, string> = {
-        'X-User-UUID': settings.syncUserUuid,
+        Authorization: `Bearer ${authToken}`,
       };
-      if (settings.syncApiKey) headers['X-API-Key'] = settings.syncApiKey;
 
       const formData = new FormData();
       formData.append('background', file);
@@ -442,16 +408,14 @@ export function SettingsModal() {
   };
 
   const deleteCloudData = async () => {
-    if (!settings.syncUserUuid) {
+    if (!authToken) {
       throw new Error(settings.language === 'zh' ? '请先登录后再删除云端数据。' : 'Please sign in before deleting cloud data.');
     }
 
-    const apiBase = settings.syncApiUrl.trim() || window.location.origin;
-    const url = `${apiBase.replace(/\/+$/, '')}/api/sync/cloud?uuid=${encodeURIComponent(settings.syncUserUuid)}`;
+    const url = '/api/sync/cloud';
     const headers: Record<string, string> = {
-      'X-User-UUID': settings.syncUserUuid,
+      Authorization: `Bearer ${authToken}`,
     };
-    if (settings.syncApiKey) headers['X-API-Key'] = settings.syncApiKey;
 
     const res = await fetch(url, { method: 'DELETE', headers });
     const data = await res.json().catch(() => ({}));
@@ -467,18 +431,9 @@ export function SettingsModal() {
     });
 
     try {
-      if (action === 'local') {
-        resetLocalSettings();
-      }
-
       if (action === 'cloud') {
         await deleteCloudData();
-        clearLoginState();
-      }
-
-      if (action === 'all') {
-        await deleteCloudData();
-        resetLocalSettings();
+        await signOut();
       }
 
       setConfirmDataAction(null);
@@ -974,7 +929,7 @@ export function SettingsModal() {
                     <Label className="text-sm font-bold flex items-center gap-2">
                       <LayoutGrid className="w-4 h-4" /> {t.manageCategories}
                     </Label>
-                    <Button size="xs" onClick={handleAddCategory} className="h-7 gap-1">
+                    <Button size="xs" onClick={handleAddCategory} disabled={!canEditSettings} className="h-7 gap-1 disabled:cursor-not-allowed">
                       <Plus className="w-3 h-3" /> {t.addCategory}
                     </Button>
                   </div>
@@ -983,14 +938,14 @@ export function SettingsModal() {
                       <div key={category.id} className="flex items-center gap-2 p-2 rounded-lg bg-foreground/5 group">
                         <Input 
                           value={category.name}
-                          disabled={category.id === 'all'}
+                          disabled={!canEditSettings || category.id === 'all'}
                           onChange={(e) => {
                             const newCategories = settings.categories.map(c => c.id === category.id ? { ...c, name: e.target.value } : c);
                             updateSettings({ categories: newCategories });
                           }}
                           className="h-8 text-xs bg-transparent border-none focus-visible:ring-1 focus-visible:ring-primary/30"
                         />
-                        {category.id !== 'all' && (
+                        {canEditSettings && category.id !== 'all' && (
                           <Button 
                             variant="ghost" 
                             size="icon-xs" 
@@ -1017,11 +972,12 @@ export function SettingsModal() {
                     <select
                       id="default-category-selector"
                       value={settings.defaultCategoryId || 'all'}
+                      disabled={!canEditSettings}
                       onChange={(e) => {
                         const val = e.target.value;
                         updateSettings({ defaultCategoryId: val === 'all' ? null : val });
                       }}
-                      className="py-1.5 px-3 rounded-lg text-xs font-semibold bg-background border border-foreground/15 text-foreground focus:outline-none focus:ring-1 focus:ring-primary/45 cursor-pointer max-w-[140px] truncate"
+                      className="py-1.5 px-3 rounded-lg text-xs font-semibold bg-background border border-foreground/15 text-foreground focus:outline-none focus:ring-1 focus:ring-primary/45 cursor-pointer max-w-[140px] truncate disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <option value="all">{settings.language === 'zh' ? '全部 / All' : 'All'}</option>
                       {settings.categories.filter(c => c.id !== 'all').map((c) => (
@@ -1037,10 +993,10 @@ export function SettingsModal() {
                     <Label className="text-sm font-bold flex items-center gap-2">
                       <Smartphone className="w-4 h-4" /> {t.manageApps}
                     </Label>
-                    <Button size="xs" onClick={() => {
+                    <Button size="xs" disabled={!canEditSettings} onClick={() => {
                       setEditingApp(null);
                       setIsAppFormOpen(true);
-                    }} className="h-7 gap-1">
+                    }} className="h-7 gap-1 disabled:cursor-not-allowed">
                       <Plus className="w-3 h-3" /> {t.addApp}
                     </Button>
                   </div>
@@ -1066,7 +1022,7 @@ export function SettingsModal() {
                           <Button
                             size="icon-xs"
                             variant="ghost"
-                            disabled={index === 0}
+                            disabled={!canEditSettings || index === 0}
                             onClick={() => handleMoveApp(app.id, 'up')}
                             title={settings.language === 'zh' ? '上移' : 'Move up'}
                             className="cursor-pointer disabled:cursor-not-allowed"
@@ -1076,27 +1032,29 @@ export function SettingsModal() {
                           <Button
                             size="icon-xs"
                             variant="ghost"
-                            disabled={index === settings.apps.length - 1}
+                            disabled={!canEditSettings || index === settings.apps.length - 1}
                             onClick={() => handleMoveApp(app.id, 'down')}
                             title={settings.language === 'zh' ? '下移' : 'Move down'}
                             className="cursor-pointer disabled:cursor-not-allowed"
                           >
                             <Icons.ArrowDown className="w-3 h-3" />
                           </Button>
-                          <Button size="icon-xs" variant="ghost" onClick={() => {
+                          <Button size="icon-xs" variant="ghost" disabled={!canEditSettings} onClick={() => {
                             setEditingApp(app);
                             setIsAppFormOpen(true);
                           }}>
                             <Edit2 className="w-3 h-3" />
                           </Button>
-                          <Button 
-                            size="icon-xs" 
-                            variant="ghost" 
-                            onClick={() => setConfirmDelete({ type: 'app', id: app.id })} 
-                            className="text-destructive hover:bg-destructive/10 cursor-pointer"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </Button>
+                          {canEditSettings && (
+                            <Button 
+                              size="icon-xs" 
+                              variant="ghost" 
+                              onClick={() => setConfirmDelete({ type: 'app', id: app.id })} 
+                              className="text-destructive hover:bg-destructive/10 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </Button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1165,51 +1123,24 @@ export function SettingsModal() {
                   </div>
                 </div>
 
-                {/* API Endpoint configuration settings */}
+                {/* Fixed same-origin sync status */}
                 <div className="space-y-4 p-5 rounded-2xl bg-foreground/5 border border-foreground/5">
                   <div className="flex items-center justify-between mb-1">
                     <div className="flex items-center gap-2.5">
                       <Icons.Globe className="w-5 h-5 text-sky-500" />
                       <h3 className="text-sm font-bold text-foreground">
-                        {settings.language === 'zh' ? '同步接口与密钥配置' : 'API Endpoint & Access Security'}
+                        {settings.language === 'zh' ? '云同步服务状态' : 'Cloud Sync Service'}
                       </h3>
                     </div>
                   </div>
                   
                   <p className="text-xs text-foreground/60 leading-relaxed font-sans">
                     {settings.language === 'zh'
-                      ? '配置您的本地云端服务接口地址及对应的 API 密钥。'
-                      : 'Define custom hostname and secret key parameters to access your server.'}
+                      ? '云同步固定使用当前站点同源接口，不再需要配置同步地址或安全密钥。'
+                      : 'Cloud sync uses the current same-origin API. Server URL and API key configuration are no longer needed.'}
                   </p>
 
                   <div className="space-y-3 pt-1">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="sync-api-url" className="text-xs font-semibold text-foreground/75">
-                        {settings.language === 'zh' ? '云同步服务器 API 地址' : 'Server URL'}
-                      </Label>
-                      <Input
-                        id="sync-api-url"
-                        placeholder="http://localhost:3000 (默认使用当前项目域名)"
-                        className="text-xs bg-background/50"
-                        value={settings.syncApiUrl}
-                        onChange={(e) => updateSettings({ syncApiUrl: e.target.value })}
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label htmlFor="sync-api-key" className="text-xs font-semibold text-foreground/75">
-                        {settings.language === 'zh' ? '同步安全密钥 (可选)' : 'API Key (Optional)'}
-                      </Label>
-                      <Input
-                        id="sync-api-key"
-                        type="password"
-                        placeholder={settings.language === 'zh' ? "若本地服务器未配置 API_SECRET_KEY 可留空" : "Leave blank if server does not enforce API_SECRET_KEY"}
-                        className="text-xs bg-background/50"
-                        value={settings.syncApiKey}
-                        onChange={(e) => updateSettings({ syncApiKey: e.target.value })}
-                      />
-                    </div>
-
                     {connectionMessage && (
                       <div className={cn(
                         "p-3 rounded-xl text-xs flex items-center gap-2 border",
@@ -1249,8 +1180,8 @@ export function SettingsModal() {
                   </div>
                   <p className="text-xs text-foreground/60 leading-relaxed">
                     {settings.language === 'zh'
-                      ? '本地数据只影响当前浏览器；云端数据会删除服务器上的同步配置和配置引用的上传图片。'
-                      : 'Local data only affects this browser. Cloud deletion removes server sync data and uploaded images referenced by that configuration.'}
+                      ? '配置不再保存到本地；云端数据会删除服务器上的同步配置和配置引用的上传图片。'
+                      : 'Settings are no longer stored locally. Cloud deletion removes server sync data and uploaded images referenced by that configuration.'}
                   </p>
 
                   {dataActionStatus && (
@@ -1265,35 +1196,16 @@ export function SettingsModal() {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setConfirmDataAction('local')}
-                      className="h-auto min-h-16 flex-col gap-1 text-xs bg-background/40 hover:bg-background/60 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      <span>{settings.language === 'zh' ? '删除本地数据' : 'Delete local data'}</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={!isLoggedIn}
-                      onClick={() => setConfirmDataAction('cloud')}
-                      className="h-auto min-h-16 flex-col gap-1 text-xs bg-background/40 hover:bg-background/60 cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <Cloud className="w-4 h-4" />
-                      <span>{settings.language === 'zh' ? '删除云端数据' : 'Delete cloud data'}</span>
-                    </Button>
+                  <div className="grid grid-cols-1 gap-3 pt-2">
                     <Button
                       type="button"
                       variant="destructive"
                       disabled={!isLoggedIn}
-                      onClick={() => setConfirmDataAction('all')}
+                      onClick={() => setConfirmDataAction('cloud')}
                       className="h-auto min-h-16 flex-col gap-1 text-xs cursor-pointer disabled:cursor-not-allowed"
                     >
-                      <AlertTriangle className="w-4 h-4" />
-                      <span>{settings.language === 'zh' ? '删除所有数据' : 'Delete all data'}</span>
+                      <Cloud className="w-4 h-4" />
+                      <span>{settings.language === 'zh' ? '删除云端数据' : 'Delete cloud data'}</span>
                     </Button>
                   </div>
 
@@ -1382,15 +1294,9 @@ export function SettingsModal() {
                     {settings.language === 'zh' ? '确认数据操作' : 'Confirm data action'}
                   </h3>
                   <p className="text-xs text-foreground/60 leading-relaxed">
-                    {confirmDataAction === 'local' && (settings.language === 'zh'
-                      ? '将退出登录并清理当前浏览器的本地配置，不影响云端数据。'
-                      : 'This signs out and clears local configuration in this browser only. Cloud data is not affected.')}
                     {confirmDataAction === 'cloud' && (settings.language === 'zh'
-                      ? '将删除云端同步配置和该配置引用的上传图片，本地配置会保留，但同步会关闭并退出登录。'
-                      : 'This deletes cloud sync data and referenced uploaded images. Local settings remain, but sync is disabled and you are signed out.')}
-                    {confirmDataAction === 'all' && (settings.language === 'zh'
-                      ? '将删除云端同步配置、配置引用的上传图片，并清理当前浏览器本地配置。'
-                      : 'This deletes cloud sync data, referenced uploaded images, and local configuration in this browser.')}
+                      ? '将删除云端同步配置和该配置引用的上传图片，并退出登录。'
+                      : 'This deletes cloud sync data and referenced uploaded images, then signs you out.')}
                   </p>
                 </div>
                 <div className="flex gap-2 w-full">

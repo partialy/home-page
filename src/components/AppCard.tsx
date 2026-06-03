@@ -19,7 +19,7 @@ interface AppCardProps {
 }
 
 export function AppCard({ app, index, isDragging = false, onDragStart, onDragOver, onDrop, onDragEnd }: AppCardProps) {
-  const { settings, updateSettings } = useSettings();
+  const { settings, updateSettings, canEditSettings } = useSettings();
   const t = translations[settings.language];
 
   const [showMenu, setShowMenu] = useState(false);
@@ -31,6 +31,7 @@ export function AppCard({ app, index, isDragging = false, onDragStart, onDragOve
   const didDragRef = useRef(false);
 
   const handleSave = (updatedApp: AppItem) => {
+    if (!canEditSettings) return;
     const updatedApps = settings.apps.map(a => a.id === app.id ? updatedApp : a);
     updateSettings({ apps: updatedApps });
   };
@@ -39,7 +40,7 @@ export function AppCard({ app, index, isDragging = false, onDragStart, onDragOve
     e.preventDefault();
     e.stopPropagation();
 
-    if (isEditing) return;
+    if (isEditing || !canEditSettings) return;
     openMenuAt(e.clientX, e.clientY);
   };
 
@@ -99,7 +100,7 @@ export function AppCard({ app, index, isDragging = false, onDragStart, onDragOve
   };
 
   const handleDragStart = (e: React.DragEvent) => {
-    if (isEditing || showMenu) {
+    if (!canEditSettings || isEditing || showMenu) {
       e.preventDefault();
       return;
     }
@@ -223,7 +224,7 @@ export function AppCard({ app, index, isDragging = false, onDragStart, onDragOve
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
         onPointerLeave={handlePointerEnd}
-        draggable={!isEditing && !showMenu}
+        draggable={canEditSettings && !isEditing && !showMenu}
         onDragStartCapture={handleDragStart}
         onDragOver={handleDragOver}
         onDrop={handleDrop}
@@ -294,17 +295,19 @@ export function AppCard({ app, index, isDragging = false, onDragStart, onDragOve
                 <span>{t.openNewTab}</span>
               </button>
 
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowMenu(false);
-                  setIsEditing(true);
-                }}
-                className="flex items-center gap-2.5 px-3 py-2 text-foreground/80 hover:text-foreground hover:bg-foreground/10 rounded-xl text-left font-medium transition-colors cursor-pointer"
-              >
-                <Icons.Edit2 className="w-4 h-4 opacity-75" />
-                <span>{t.edit}</span>
-              </button>
+              {canEditSettings && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowMenu(false);
+                    setIsEditing(true);
+                  }}
+                  className="flex items-center gap-2.5 px-3 py-2 text-foreground/80 hover:text-foreground hover:bg-foreground/10 rounded-xl text-left font-medium transition-colors cursor-pointer"
+                >
+                  <Icons.Edit2 className="w-4 h-4 opacity-75" />
+                  <span>{t.edit}</span>
+                </button>
+              )}
 
               <button
                 onClick={(e) => {
@@ -320,19 +323,21 @@ export function AppCard({ app, index, isDragging = false, onDragStart, onDragOve
                 <span>{t.copyLink}</span>
               </button>
 
-              <div className="h-[1px] bg-foreground/10 my-1.5" />
+              {canEditSettings && <div className="h-[1px] bg-foreground/10 my-1.5" />}
 
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  updateSettings({ apps: settings.apps.filter(a => a.id !== app.id) });
-                  setShowMenu(false);
-                }}
-                className="flex items-center gap-2.5 px-3 py-2 text-red-500 hover:text-red-600 hover:bg-red-500/15 rounded-xl text-left font-medium transition-colors cursor-pointer"
-              >
-                <Icons.Trash2 className="w-4 h-4" />
-                <span>{t.delete}</span>
-              </button>
+              {canEditSettings && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    updateSettings({ apps: settings.apps.filter(a => a.id !== app.id) });
+                    setShowMenu(false);
+                  }}
+                  className="flex items-center gap-2.5 px-3 py-2 text-red-500 hover:text-red-600 hover:bg-red-500/15 rounded-xl text-left font-medium transition-colors cursor-pointer"
+                >
+                  <Icons.Trash2 className="w-4 h-4" />
+                  <span>{t.delete}</span>
+                </button>
+              )}
             </motion.div>
           </>
         )}
@@ -354,7 +359,7 @@ export function AppCard({ app, index, isDragging = false, onDragStart, onDragOve
       </AnimatePresence>
 
       <AppFormDialog
-        open={isEditing}
+        open={canEditSettings && isEditing}
         onOpenChange={setIsEditing}
         appToEdit={app}
         onSave={handleSave}

@@ -16,12 +16,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 
 export function AuthButton() {
-  const { settings, updateSettings, pushToCloud, pullFromCloud } = useSettings();
+  const { settings, updateSettings, pushToCloud, pullFromCloud, completeLogin, signOut } = useSettings();
   const [isOpen, setIsOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
 
@@ -90,14 +89,9 @@ export function AuthButton() {
     setAuthMessage(zh ? '账户核验登录中...' : 'Authenticating...');
 
     try {
-      const apiBase = settings.syncApiUrl.trim() || window.location.origin;
       const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
-      const url = `${apiBase.replace(/\/+$/, "")}${endpoint}`;
 
       const headers: Record<string, string> = {};
-      if (settings.syncApiKey) {
-        headers['X-API-Key'] = settings.syncApiKey;
-      }
 
       let requestBody: BodyInit;
       if (authMode === 'register' && avatarInputType === 'upload' && uploadedAvatarFile) {
@@ -117,7 +111,7 @@ export function AuthButton() {
         });
       }
 
-      const res = await fetch(url, {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers,
         body: requestBody,
@@ -128,29 +122,7 @@ export function AuthButton() {
         setAuthStatus('success');
         setAuthMessage(zh ? '连接云认证成功！' : 'Authentication success!');
 
-        const authenticatedSettings = {
-          ...settings,
-          syncUserUuid: data.user.uuid,
-          syncUserEmail: data.user.email,
-          syncUserNickname: data.user.nickname,
-          syncUserAvatar: data.user.avatar || null,
-          syncEnabled: true,
-        };
-        const remote = await pullFromCloud(authenticatedSettings);
-        if (remote && Array.isArray(remote.categories) && Array.isArray(remote.apps)) {
-          updateSettings({
-            ...remote,
-            syncApiUrl: settings.syncApiUrl,
-            syncApiKey: settings.syncApiKey,
-            syncUserUuid: data.user.uuid,
-            syncUserEmail: data.user.email,
-            syncUserNickname: data.user.nickname,
-            syncUserAvatar: data.user.avatar || remote.syncUserAvatar || null,
-            syncEnabled: true,
-          }, { push: false });
-        } else {
-          updateSettings(authenticatedSettings, { push: false });
-        }
+        await completeLogin(data.token, data.user);
 
         // Reset inputs
         setPassword('');
@@ -185,7 +157,7 @@ export function AuthButton() {
       setManualSyncMessage(zh ? '覆盖备份成功！云端数据已刷新' : 'Successfully pushed configuration to cloud.');
     } else {
       setManualSyncStatus('error');
-      setManualSyncMessage(zh ? '推送数据失败，请确认安全密钥或端点状态。' : 'Failed to push. Please verify keys and connection.');
+      setManualSyncMessage(zh ? '推送数据失败，请确认登录状态或服务器状态。' : 'Failed to push. Please verify login and connection.');
     }
     setTimeout(() => setManualSyncStatus('idle'), 3000);
   };
@@ -193,12 +165,10 @@ export function AuthButton() {
   const handleManualPull = async () => {
     setManualSyncStatus('loading');
     setManualSyncMessage(zh ? '正在拉取云端数据...' : 'Fetching cloud backend...');
-    const remote = await pullFromCloud(settings);
+    const remote = await pullFromCloud();
     if (remote && Array.isArray(remote.categories) && Array.isArray(remote.apps)) {
       updateSettings({
         ...remote,
-        syncApiUrl: settings.syncApiUrl,
-        syncApiKey: settings.syncApiKey,
         syncEnabled: settings.syncEnabled,
         syncUserUuid: settings.syncUserUuid,
         syncUserEmail: settings.syncUserEmail,
@@ -215,13 +185,7 @@ export function AuthButton() {
   };
 
   const handleSignOut = () => {
-    updateSettings({
-      syncUserUuid: null,
-      syncUserEmail: null,
-      syncUserNickname: null,
-      syncUserAvatar: null,
-      syncEnabled: false,
-    });
+    void signOut();
     setIsOpen(false);
   };
 
@@ -543,27 +507,6 @@ export function AuthButton() {
                   <LogOut className="w-3.5 h-3.5 mr-1" />
                   {zh ? '登出' : 'Sign Out'}
                 </Button>
-              </div>
-
-              {/* Automatic Synchronisation Toggle */}
-              <div className="p-3 sm:p-4 rounded-xl bg-foreground/5 border border-foreground/5 space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="space-y-0.5 pr-2">
-                    <Label htmlFor="auto-sync-status-auth" className="text-xs font-bold text-foreground">
-                      {zh ? '开启全自动实时同步' : 'Full Automatic Sync'}
-                    </Label>
-                    <p className="text-[10px] sm:text-[11px] text-foreground/45 leading-relaxed font-sans">
-                      {zh 
-                        ? '开启后，添加/编辑书签及外观设定等，均会智能同步到云端数据库。'
-                        : 'Bookmarks and style changes instantly saved on cloud servers.'}
-                    </p>
-                  </div>
-                  <Switch
-                    id="auto-sync-status-auth"
-                    checked={settings.syncEnabled}
-                    onCheckedChange={(checked) => updateSettings({ syncEnabled: checked })}
-                  />
-                </div>
               </div>
 
               {/* Cloud Overwrites Manual */}
