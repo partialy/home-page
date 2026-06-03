@@ -39,7 +39,7 @@ function buildImageUrl(path?: string) {
 }
 
 function parseUploadResult(result: ImageUploadResponse): ImageUploadResult | null {
-  if (!result.success || !result.data?.src) return null;
+  if (!result.success || !result.data?.src || !result.data.thumb_src || !result.data.cover_src) return null;
 
   return {
     fullUrl: buildImageUrl(result.data.src),
@@ -54,7 +54,7 @@ function parseUploadResult(result: ImageUploadResponse): ImageUploadResult | nul
  * 首页右上角图片 URL 生成器弹窗按钮。
  */
 export function ImageUrlGeneratorButton() {
-  const { settings, isLoggedIn } = useSettings();
+  const { settings, isLoggedIn, authToken } = useSettings();
   const [isOpen, setIsOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
@@ -76,6 +76,30 @@ export function ImageUrlGeneratorButton() {
     }
   };
 
+  const saveImageUrlRecord = async (fileName: string, imageUrls: ImageUploadResult) => {
+    if (!authToken) {
+      throw new Error(zh ? '登录状态无效，无法保存上传记录。' : 'Invalid login state. Failed to save upload record.');
+    }
+
+    const response = await fetch('/api/image-url-records', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        fileName,
+        fullUrl: imageUrls.fullUrl,
+        thumbUrl: imageUrls.thumbUrl,
+        coverUrl: imageUrls.coverUrl,
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || (zh ? '保存上传记录失败。' : 'Failed to save upload record.'));
+    }
+  };
+
   const uploadImage = async (file: File) => {
     setError('');
     setResult(null);
@@ -94,10 +118,15 @@ export function ImageUrlGeneratorButton() {
 
       if (response.ok && parsed) {
         setResult(parsed);
+        try {
+          await saveImageUrlRecord(file.name, parsed);
+        } catch (recordErr: any) {
+          setError(recordErr.message || (zh ? '图片已上传，但记录保存失败。' : 'Image uploaded, but the record was not saved.'));
+        }
         return;
       }
 
-      setError(data.msg || (zh ? '上传失败，请重试。' : 'Upload failed. Please retry.'));
+      setError(data.msg || (zh ? '上传接口返回缺少图片地址。' : 'The upload response is missing image URLs.'));
     } catch (err: any) {
       setError(zh ? `网络错误: ${err.message}` : `Network error: ${err.message}`);
     } finally {

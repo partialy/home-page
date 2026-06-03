@@ -56,6 +56,16 @@ interface AuthTokenRow {
   updated_at: string;
 }
 
+interface ImageUrlRecordRow {
+  id: string;
+  user_id: string;
+  file_name: string;
+  full_url: string;
+  thumb_url: string;
+  cover_url: string;
+  created_at: string;
+}
+
 type AuthedRequest = express.Request & {
   authUser?: UserRow;
   authToken?: string;
@@ -100,6 +110,24 @@ async function initDB() {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (uuid) REFERENCES users(uuid) ON DELETE CASCADE
     )
+  `);
+
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS image_url_records (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      full_url TEXT NOT NULL,
+      thumb_url TEXT NOT NULL,
+      cover_url TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(uuid) ON DELETE CASCADE
+    )
+  `);
+
+  await dbRun(`
+    CREATE INDEX IF NOT EXISTS idx_image_url_records_user_id_created_at
+    ON image_url_records (user_id, created_at DESC)
   `);
 
   console.log(`SQLite database ready at ${dbPath}`);
@@ -405,6 +433,63 @@ app.post("/api/upload/background", requireAuthTokenMiddleware, uploadBackgroundM
     return res.status(400).json({ error: "No background file uploaded" });
   }
   return res.json({ success: true, url: buildBackgroundLink(req, req.file) });
+});
+
+app.post("/api/image-url-records", requireAuthTokenMiddleware, async (req: AuthedRequest, res) => {
+  const { fileName, fullUrl, thumbUrl, coverUrl } = req.body;
+  const normalizedRecord = {
+    fileName: typeof fileName === "string" ? fileName.trim() : "",
+    fullUrl: typeof fullUrl === "string" ? fullUrl.trim() : "",
+    thumbUrl: typeof thumbUrl === "string" ? thumbUrl.trim() : "",
+    coverUrl: typeof coverUrl === "string" ? coverUrl.trim() : "",
+  };
+
+  if (!normalizedRecord.fileName || !normalizedRecord.fullUrl || !normalizedRecord.thumbUrl || !normalizedRecord.coverUrl) {
+    return res.status(400).json({ error: "fileName, fullUrl, thumbUrl, and coverUrl are required" });
+  }
+
+  try {
+    const record: ImageUrlRecordRow = {
+      id: generateUUID(),
+      user_id: req.authUser!.uuid,
+      file_name: normalizedRecord.fileName,
+      full_url: normalizedRecord.fullUrl,
+      thumb_url: normalizedRecord.thumbUrl,
+      cover_url: normalizedRecord.coverUrl,
+      created_at: new Date().toISOString(),
+    };
+
+    await dbRun(
+      `INSERT INTO image_url_records
+        (id, user_id, file_name, full_url, thumb_url, cover_url, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        record.id,
+        record.user_id,
+        record.file_name,
+        record.full_url,
+        record.thumb_url,
+        record.cover_url,
+        record.created_at,
+      ]
+    );
+
+    return res.json({
+      success: true,
+      record: {
+        id: record.id,
+        userId: record.user_id,
+        fileName: record.file_name,
+        fullUrl: record.full_url,
+        thumbUrl: record.thumb_url,
+        coverUrl: record.cover_url,
+        createdAt: record.created_at,
+      },
+    });
+  } catch (err) {
+    console.error("Failed to save image URL record:", err);
+    return res.status(500).json({ error: "Failed to save image URL record" });
+  }
 });
 
 app.post("/api/auth/register", uploadAvatarMiddleware, async (req, res) => {

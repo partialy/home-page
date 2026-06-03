@@ -10,6 +10,7 @@
 - 代理下载入口支持在设置中配置代理 base 地址和目标链接参数名，默认分别为 `https://proxy-d.partialy.cn` 和 `url`。
 - 首页搜索框输入时默认过滤 App，回车或右侧网络按钮执行网页搜索；搜索引擎可在设置中选择 Bing、百度或自定义 URL。
 - 首页右上角包含图片 URL 生成器，登录后可直传第三方图床并复制返回直链。
+- 图片 URL 生成器上传成功后会调用同源 `/api/image-url-records` 记录用户 id、原始文件名、完整图/缩略图/封面图地址和上传时间，后端记录表为 `image_url_records`。
 - 内置窗口打开样式可在设置中切换 `mac` / `win`，默认使用 `mac`。
 - 主题背景支持预设样式和自定义图片；背景图分为 PC 和手机两套，上传后保存服务器链接到 `backgroundImageDesktopUrl` / `backgroundImageMobileUrl`，未上传对应视口图片时回退预设背景。
 - 登录后后端签发 30 天有效期 token，前端只允许将 token 单独保存到本地，不再把 dashboard 配置保存到 localStorage。
